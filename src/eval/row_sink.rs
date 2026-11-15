@@ -147,6 +147,11 @@ pub struct ScanRowSink {
     /// values are wrapped in `SOME` on a match (and set to `NONE` when an
     /// input row matches nothing). Empty for an inner scan/join.
     optional_slots: Vec<usize>,
+    /// Whether the collection reads nothing of the input row, and so is
+    /// evaluated once, for the first row, rather than for each row.
+    independent: bool,
+    /// The collection, once evaluated, if it is independent.
+    collection: Option<Val>,
 }
 
 impl ScanRowSink {
@@ -169,7 +174,16 @@ impl ScanRowSink {
             next_ordinal: 0,
             row_sink,
             optional_slots,
+            independent: false,
+            collection: None,
         }
+    }
+
+    /// Says whether the collection reads nothing of the input row, so that
+    /// it may be evaluated once rather than for each row.
+    pub fn with_independent(mut self, independent: bool) -> Self {
+        self.independent = independent;
+        self
     }
 
     /// Writes the candidate pair's ordinal into its slot, if the condition
@@ -206,6 +220,7 @@ impl RowSink for ScanRowSink {
         // The pair count runs continuously across the whole join, so it is
         // reset here, once per execution, not per incoming row.
         self.next_ordinal = 0;
+        self.collection = None;
         self.row_sink.start(r, f)
     }
 
@@ -225,7 +240,18 @@ impl RowSink for ScanRowSink {
         //   evaluates depts (which may reference 'e') and iterates,
         //   binding each dept to 'd'.
         // - This creates a nested loop = cross join.
-        let collection = self.collection_code.eval_f0(r, f)?;
+        //
+        // A collection that reads nothing of the row, as in a cross join of
+        // two lists, is evaluated once, for the first row.
+        let collection = if let Some(collection) = &self.collection {
+            collection.clone()
+        } else {
+            let collection = self.collection_code.eval_f0(r, f)?;
+            if self.independent {
+                self.collection = Some(collection.clone());
+            }
+            collection
+        };
         let items = collection.expect_list();
 
         // Iterate over elements in the collection.

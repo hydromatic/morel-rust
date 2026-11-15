@@ -919,15 +919,25 @@ impl Compiler<'_> {
             }));
         }
         let optional = if right_optional { source_slots } else { vec![] };
+        // A right input that reads neither the left row nor the pair's
+        // position is evaluated once, not once per left row.
+        let dependent = free_names_in(right).contains(&rows.left)
+            || rows
+                .ordinal
+                .as_ref()
+                .is_some_and(|o| free_names_in(right).contains(o));
         Some(RowSinkFactory::new(move || {
-            Box::new(ScanRowSink::new_with_join(
-                pat_code.clone(),
-                right_code.clone(),
-                condition_code.clone(),
-                nf.create(),
-                optional.clone(),
-                condition_slot,
-            ))
+            Box::new(
+                ScanRowSink::new_with_join(
+                    pat_code.clone(),
+                    right_code.clone(),
+                    condition_code.clone(),
+                    nf.create(),
+                    optional.clone(),
+                    condition_slot,
+                )
+                .with_independent(!dependent),
+            )
         }))
     }
 }
