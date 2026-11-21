@@ -768,11 +768,10 @@ mod tests {
         assert_eq!(boolean.parse("true"), Ok(Val::Bool(true)));
         assert!(boolean.parse("t").is_err());
         let date = Column::of("d", "date");
-        // `Val`'s equality does not yet compare dates, so match instead.
-        assert!(matches!(
+        assert_eq!(
             date.parse("1970-01-02"),
             Ok(Val::Date(86_400_000_000_000, 0))
-        ));
+        );
         assert!(date.parse("1970-13-01").is_err());
     }
 
