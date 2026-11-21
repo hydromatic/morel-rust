@@ -706,8 +706,7 @@ from x, y
 exists i where i elem [3, 1, 2];
 > val it = true : bool
 Sys.plan ();
-> val it =
->   "apply(fnValue Relational.nonEmpty, argCode tuple(constant(3), constant(1), constant(2)))"
+> val it = "apply(fnValue Relational.nonEmpty, argCode constant([3, 1, 2]))"
 >   : string
 forall i where i elem [2, 4] require i mod 2 = 0;
 > val it = true : bool
@@ -866,7 +865,7 @@ from x in xs join y in ys on x.b = y.c yield {x.a, y.d};
 >   : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (* A key that calls a function might raise, so it is not evaluated
@@ -877,7 +876,7 @@ from x in xs join y in ys on x.b + 0 = y.c yield {x.a, y.d};
 >   : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink join(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), condition apply2(fnValue =, apply2(fnValue Int.+, apply(fn nth:1 arg get(0)), constant(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink join(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), condition apply2(fnValue =, apply2(fnValue Int.+, apply(fn nth:1 arg get(0)), constant(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (*) A left join keeps a left element whose bucket is empty.
@@ -888,7 +887,7 @@ from x in xs left join y in ys on x.b = y.c yield {x.a, y};
 >   : {a:int, y:{c:int, d:int} option} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), get(1))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), get(1))))))"
 >   : string
 
 (* Conjuncts other than the equality are evaluated for each element
@@ -898,7 +897,7 @@ from x in xs join y in ys on x.b = y.c andalso x.a < y.d - 4
 > val it = [{a=1,d=7}] : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), apply2(fnValue <, apply(fn nth:0 arg get(0)), apply2(fnValue Int.-, apply(fn nth:1 arg get(1)), constant(4)))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), apply2(fnValue <, apply(fn nth:0 arg get(0)), apply2(fnValue Int.-, apply(fn nth:1 arg get(1)), constant(4)))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (* Two equalities make a key that is a tuple. A key may be a
@@ -907,7 +906,7 @@ from x in xs join y in ys on x.b = y.c andalso 7 = y.d yield {x.a, y.d};
 > val it = [{a=1,d=7},{a=3,d=7}] : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey tuple(apply(fn nth:1 arg get(0)), constant(7)), rightKey tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), apply2(fnValue =, constant(7), apply(fn nth:1 arg get(1)))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey tuple(apply(fn nth:1 arg get(0)), constant(7)), rightKey tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), apply2(fnValue =, constant(7), apply(fn nth:1 arg get(1)))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (* Keys may be options, built with constructors such as SOME. As
@@ -924,7 +923,7 @@ from p in ps join q in qs on p.k = SOME q.w yield {p.v, q.w};
 > val it = [] : {v:string, w:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[SOME 1,\"a\"],[(),\"b\"],[SOME 2,\"c\"]]), sink hashJoin(pat bind(1), exp constant([[SOME 1,10],[(),20],[SOME 3,30]]), leftKey apply(fn nth:0 arg get(0)), rightKey apply(fnValue Option.SOME, argCode apply(fn nth:1 arg get(1))), condition apply(fnValue =, argCode tuple(apply(fn nth:0 arg get(0)), apply(fnValue Option.SOME, argCode apply(fn nth:1 arg get(1))))), sink collect(tuple(apply(fn nth:1 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[[SOME, 1], a], [[NONE], b], [[SOME, 2], c]]), sink hashJoin(pat bind(1), exp constant([[[SOME, 1], 10], [[NONE], 20], [[SOME, 3], 30]]), leftKey apply(fn nth:0 arg get(0)), rightKey apply(fnValue Option.SOME, argCode apply(fn nth:1 arg get(1))), condition apply(fnValue =, argCode tuple(apply(fn nth:0 arg get(0)), apply(fnValue Option.SOME, argCode apply(fn nth:1 arg get(1))))), sink collect(tuple(apply(fn nth:1 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (* Keys may be records, strings and decimals. Equal decimals are
@@ -936,7 +935,7 @@ from x in [{s="a",n=decimal "1.50"},{s="b",n=decimal "2"}]
 > val it = ["a","b"] : string list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp tuple(tuple(constant(1.5), constant(a)), tuple(constant(2), constant(b))), sink hashJoin(pat bind(1), exp tuple(tuple(constant(1.5), constant(a)), tuple(constant(2), constant(b))), leftKey tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(0))), rightKey tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))), condition apply(fnValue =, argCode tuple(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(0))), tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))))), sink collect(apply(fn nth:1 arg get(0))))))"
+>   "from(sink join(pat bind(0), exp constant([[1.5, a], [2, b]]), sink hashJoin(pat bind(1), exp constant([[1.5, a], [2, b]]), leftKey tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(0))), rightKey tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))), condition apply(fnValue =, argCode tuple(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(0))), tuple(apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(1))))), sink collect(apply(fn nth:1 arg get(0))))))"
 >   : string
 
 (*) Empty inputs.
@@ -957,7 +956,7 @@ from x in [1.5, 2.5] join y in [2.5, 3.5] on x = y yield x;
 > val it = [2.5] : real list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp tuple(constant(1.5), constant(2.5)), sink join(pat bind(1), exp tuple(constant(2.5), constant(3.5)), condition apply2(fnValue =, get(0), get(1)), sink collect(get(0)))))"
+>   "from(sink join(pat bind(0), exp constant([1.5, 2.5]), sink join(pat bind(1), exp constant([2.5, 3.5]), condition apply2(fnValue =, get(0), get(1)), sink collect(get(0)))))"
 >   : string
 
 (* Nor is a right side that reads the left element; nor a condition
@@ -968,21 +967,21 @@ from x in xs join y in (from y in ys where y.c = x.b) on x.b = y.c
 >   : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink join(pat bind(3), exp from(sink join(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), sink where(condition apply2(fnValue =, apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(0))), sink collect(get(1))))), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(3))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(3)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink join(pat bind(3), exp from(sink join(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), sink where(condition apply2(fnValue =, apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(0))), sink collect(get(1))))), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(3))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(3)))))))"
 >   : string
 from x in xs join y in ys on x.b = y.c andalso ordinal < 3
   yield {x.a, y.d};
 > val it = [{a=1,d=5},{a=1,d=7}] : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink join(pat bind(2), exp constant([[2,5],[3,6],[2,7],[8,8]]), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(2))), apply2(fnValue <, get(1), constant(3))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(2)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink join(pat bind(2), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), condition apply2(fnValue Bool.andalso, apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(2))), apply2(fnValue <, get(1), constant(3))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(2)))))))"
 >   : string
 from x in xs join y in ys on x.b < y.c yield {x.a, y.d};
 > val it = [{a=1,d=6},{a=1,d=8},{a=2,d=8},{a=3,d=6},{a=3,d=8}]
 >   : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink join(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), condition apply2(fnValue <, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink join(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), condition apply2(fnValue <, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 
 (*) A right join is evaluated differently, and is not hashed.
@@ -993,7 +992,7 @@ from x in xs right join y in ys on x.b = y.c yield {x, y.d};
 >   : {d:int, x:{a:int, b:int} option} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink buildJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:1 arg get(1)), get(0))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink buildJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:1 arg get(1)), get(0))))))"
 >   : string
 
 (* In a function, whose argument is on the stack. The right key reads
@@ -1034,7 +1033,7 @@ from x in xs, y in ys where x.b = y.c yield {x.a, y.d};
 >   : {a:int, d:int} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(1))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(1)))))))"
 >   : string
 Sys.planEx "-1";
 > val it =
@@ -1059,7 +1058,7 @@ from x in xs, y in ys, z in zs
 > val it = [{a=3,f="five"},{a=3,f="seven"}] : {a:int, f:string} list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink where(condition apply2(fnValue >, apply(fn nth:0 arg get(0)), constant(1)), sink hashJoin(pat bind(3), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(3)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(3))), sink hashJoin(pat bind(8), exp from(sink join(pat bind(6), exp constant([[5,\"five\"],[7,\"seven\"]]), sink where(condition apply2(fnValue <>, apply(fn nth:1 arg get(6)), constant(q)), sink collect(get(6))))), leftKey apply(fn nth:1 arg get(3)), rightKey apply(fn nth:0 arg get(8)), condition apply2(fnValue =, apply(fn nth:1 arg get(3)), apply(fn nth:0 arg get(8))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(8)))))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink where(condition apply2(fnValue >, apply(fn nth:0 arg get(0)), constant(1)), sink hashJoin(pat bind(3), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(3)), condition apply2(fnValue =, apply(fn nth:1 arg get(0)), apply(fn nth:0 arg get(3))), sink hashJoin(pat bind(8), exp from(sink join(pat bind(6), exp constant([[5, five], [7, seven]]), sink where(condition apply2(fnValue <>, apply(fn nth:1 arg get(6)), constant(q)), sink collect(get(6))))), leftKey apply(fn nth:1 arg get(3)), rightKey apply(fn nth:0 arg get(8)), condition apply2(fnValue =, apply(fn nth:1 arg get(3)), apply(fn nth:0 arg get(8))), sink collect(tuple(apply(fn nth:0 arg get(0)), apply(fn nth:1 arg get(8)))))))))"
 >   : string
 Sys.planEx "-1";
 > val it =
@@ -1247,7 +1246,7 @@ from x in xs where (exists y in ys where y.c = x.b) yield x.a;
 > val it = [1,2,3] : int list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashSemiJoin(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(0))), sink collect(apply(fn nth:0 arg get(0))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashSemiJoin(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(1)), condition apply2(fnValue =, apply(fn nth:0 arg get(1)), apply(fn nth:1 arg get(0))), sink collect(apply(fn nth:0 arg get(0))))))"
 >   : string
 Sys.planEx "-1";
 > val it =
@@ -1267,7 +1266,7 @@ from x in xs
 > val it = [4] : int list
 Sys.plan ();
 > val it =
->   "from(sink join(pat bind(0), exp constant([[1,2],[2,3],[3,2],[4,9]]), sink hashAntiJoin(pat bind(3), exp from(sink join(pat bind(1), exp constant([[2,5],[3,6],[2,7],[8,8]]), sink where(condition apply2(fnValue >, apply(fn nth:1 arg get(1)), constant(5)), sink collect(get(1))))), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(3)), condition apply2(fnValue =, apply(fn nth:0 arg get(3)), apply(fn nth:1 arg get(0))), sink collect(apply(fn nth:0 arg get(0))))))"
+>   "from(sink join(pat bind(0), exp constant([[1, 2], [2, 3], [3, 2], [4, 9]]), sink hashAntiJoin(pat bind(3), exp from(sink join(pat bind(1), exp constant([[2, 5], [3, 6], [2, 7], [8, 8]]), sink where(condition apply2(fnValue >, apply(fn nth:1 arg get(1)), constant(5)), sink collect(get(1))))), leftKey apply(fn nth:1 arg get(0)), rightKey apply(fn nth:0 arg get(3)), condition apply2(fnValue =, apply(fn nth:0 arg get(3)), apply(fn nth:1 arg get(0))), sink collect(apply(fn nth:0 arg get(0))))))"
 >   : string
 
 (* The equality may be in a filter under a join in the query; it comes
@@ -1424,5 +1423,76 @@ Sys.planEx "-1";
 >
 > t$0 ({cust:int, qty:int} * {cust:int, qty:int}) list
 > |_} : string
+
+(* --- Constant folding ------------------------------------------- *)
+
+(* A call that converts a constant without losing information is
+ * evaluated at compile time. *)
+from x in [1, 2] yield Decimal.fromInt x + Decimal.fromInt 100;
+> val it = [101,102] : decimal list
+Sys.plan ();
+> val it =
+>   "from(sink join(pat bind(0), exp constant([1, 2]), sink collect(apply2(fnValue Decimal.+, apply(fnValue Decimal.fromInt, argCode get(0)), constant(100)))))"
+>   : string
+Real.fromInt 7;
+> val it = 7 : real
+Sys.plan ();
+> val it = "constant(7.0)" : string
+(*) A real cannot hold every int, so this call is not folded.
+Real.fromInt 16777217;
+> val it = 1.6777216E7 : real
+Sys.plan ();
+> val it = "apply(fnValue Real.fromInt, argCode constant(16777217))" : string
+Real.fromInt 2147483647;
+> val it = 2.1474836E9 : real
+Sys.plan ();
+> val it = "apply(fnValue Real.fromInt, argCode constant(2147483647))" : string
+(*) A call that would raise is left, and raises only if reached.
+if true then #"a" else Char.chr 300;
+> val it = #"a" : char
+Sys.plan ();
+> val it = "constant(a)" : string
+Char.chr 300;
+> uncaught exception Chr
+>   raised at: stdIn:1.1-1.13
+
+(* A value made of constants -- a tuple, record, list or bag, or a
+ * datatype constructor applied to a constant -- is evaluated once. *)
+fn () => [SOME 1, NONE, SOME 3];
+> val it = fn : unit -> int option list
+Sys.plan ();
+> val it = "fn(() => constant([[SOME, 1], [NONE], [SOME, 3]]))" : string
+fn () => {a = (1, SOME "x"), b = bag [Time.fromSeconds 10]};
+> val it = fn : unit -> {a:int * string option, b:time bag}
+Sys.plan ();
+> val it = "fn(() => constant([[1, [SOME, x]], [10000000000]]))" : string
+
+(*) A field of a record whose other fields are constant.
+fn x => #b {a = 1, b = x + 1};
+> val it = fn : int -> int
+Sys.plan ();
+> val it = "fn(bind(0) => apply2(fnValue Int.+, get(0), constant(1)))" : string
+(*) Not if another field might raise.
+fn x => #b {a = 1 div x, b = x + 1};
+> val it = fn : int -> int
+Sys.plan ();
+> val it =
+>   "fn(bind(0) => tailApply(nth:1, tuple(apply2(fnValue Int.div, constant(1), get(0)), apply2(fnValue Int.+, get(0), constant(1)))))"
+>   : string
+
+(* "elem" and "notelem" against a constant collection look the value
+ * up in a set. *)
+from x in [SOME 1, NONE, SOME 4] where x elem [SOME 1, SOME 3, SOME 5];
+> val it = [SOME 1] : int option list
+Sys.plan ();
+> val it =
+>   "from(sink join(pat bind(0), exp constant([[SOME, 1], [NONE], [SOME, 4]]), sink where(condition elemSet(get(0), set [[SOME, 1], [SOME, 3], [SOME, 5]]), sink collect(get(0)))))"
+>   : string
+from x in [1, 2, 3] where x notelem [1, 3];
+> val it = [2] : int list
+Sys.plan ();
+> val it =
+>   "from(sink join(pat bind(0), exp constant([1, 2, 3]), sink where(condition notElemSet(get(0), set [1, 3]), sink collect(get(0)))))"
+>   : string
 
 (*) End optimize.smli
