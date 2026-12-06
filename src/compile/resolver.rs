@@ -2624,6 +2624,26 @@ impl<'a> Resolver<'a> {
                     expr.id.is_some_and(|id| {
                         self.type_map.shadowing_ids.contains(&id)
                     }) || self.type_map.user_bindings.contains(name);
+                // `sum` and `sumOpt` have an instance for each kind of
+                // number; one whose element type is still a variable, as
+                // in `compute sum`, has none, as in morel-java.
+                if !is_shadowed
+                    && (name == "sum" || name == "sumOpt")
+                    && let Type::Fn(arg, _) = &*t
+                    && let Type::Bag(elem) | Type::List(elem) = &**arg
+                    && matches!(**elem, Type::Variable(_))
+                {
+                    self.errors.borrow_mut().push((
+                        format!(
+                            "operator '{}' not defined for type '{}'",
+                            name, arg
+                        ),
+                        Span::from_pest_span(
+                            &expr.span.to_pest_span(),
+                            self.base_line,
+                        ),
+                    ));
+                }
                 if !is_shadowed && let Some(built_in) = library::lookup(name) {
                     match built_in {
                         BuiltIn::Fn(f) => {
@@ -4077,6 +4097,13 @@ impl<'a> Resolver<'a> {
             }
             AstStepKind::Order(expr) => {
                 let resolved_expr = self.resolve_expr(expr);
+                // There is no order on functions: `order (fn x => x)`, or
+                // `order r` where a field of `r` is a function.
+                let span = Span::from_pest_span(
+                    &expr.span.to_pest_span(),
+                    self.base_line,
+                );
+                self.check_comparable(&resolved_expr.type_(), &span);
                 builder.order(resolved_expr);
             }
             AstStepKind::Require(expr) => {
