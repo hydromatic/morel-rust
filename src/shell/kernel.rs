@@ -392,6 +392,62 @@ fn fn_has_free_variables(expr: &Expr, env: &Environment) -> bool {
     })
 }
 
+/// If a parse failed at a character that cannot start any token,
+/// returns the error as morel-java's lexer reports it, with the line
+/// counted from the first line of code:
+///
+/// ```text
+/// stdIn:1.3-1.3 Lexical error at line 1, column 3.  Encountered: '\\' (92),
+///   raised at: stdIn:1.3-1.3
+/// ```
+fn lexical_error(
+    code: &str,
+    lc: &pest::error::LineColLocation,
+    base_line: usize,
+) -> Option<String> {
+    let (line, col) = match lc {
+        pest::error::LineColLocation::Pos(p) => *p,
+        pest::error::LineColLocation::Span(p, _) => *p,
+    };
+    let c = code
+        .lines()
+        .nth(line.checked_sub(1)?)?
+        .chars()
+        .nth(col.checked_sub(1)?)?;
+    if c.is_ascii_alphanumeric()
+        || c.is_ascii_whitespace()
+        || "'`\"#[]{}().?^:<>=-;|,_+*/~@".contains(c)
+    {
+        return None;
+    }
+    let line = line.saturating_sub(base_line);
+    let pos = format!("stdIn:{line}.{col}-{line}.{col}");
+    Some(format!(
+        "{pos} Lexical error at line {line}, column {col}.  \
+         Encountered: '{}' ({}),\n  raised at: {pos}\n",
+        java_cc_escape(c),
+        c as u32
+    ))
+}
+
+/// Escapes a character as JavaCC's lexer does in an error message.
+fn java_cc_escape(c: char) -> String {
+    match c {
+        '\u{8}' => "\\b".to_string(),
+        '\t' => "\\t".to_string(),
+        '\n' => "\\n".to_string(),
+        '\u{c}' => "\\f".to_string(),
+        '\r' => "\\r".to_string(),
+        '"' => "\\\"".to_string(),
+        '\'' => "\\'".to_string(),
+        '\\' => "\\\\".to_string(),
+        c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+            format!("\\u{:04x}", c as u32)
+        }
+        c => c.to_string(),
+    }
+}
+
 /// * Line comment: `(*) text...` — starts with `(*)`, runs to end of line.
 /// * Block comment: `(* text... *)` — may span lines and nest.
 fn leading_comment_lines(code: &str) -> usize {
@@ -1005,8 +1061,15 @@ impl Kernel {
                 //
                 // A rejection is about the statement, so its line is
                 // counted from the first line of code, as every other
-                // error's is. A lexical error is about the text, and
-                // morel-java reports the line it is actually on.
+                // error's is. So is a lexical error's, as morel-java
+                // counts it.
+                if let pest::error::ErrorVariant::ParsingError { .. } =
+                    e.variant
+                    && let Some(output) =
+                        lexical_error(&actual_code, &e.line_col, base_line)
+                {
+                    return Ok(output);
+                }
                 let (message, span) = match &e.variant {
                     pest::error::ErrorVariant::CustomError { message } => (
                         message.clone(),
