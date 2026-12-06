@@ -251,6 +251,15 @@ macro_rules! define_props {
                 }
             }
 
+            /// Returns whether this property is morel-rust's own, not
+            /// morel-java's; `Sys.showAll` does not list it.
+            pub fn is_port_only(self) -> bool {
+                matches!(
+                    self,
+                    Prop::Echo | Prop::Idempotent | Prop::Mode | Prop::ShowBanner
+                )
+            }
+
             /// Returns whether this property is required: whether its
             /// type is not an option, and so admits no `NONE`.
             pub fn is_required(self) -> bool {
@@ -667,6 +676,26 @@ define_props! {
         type: T_BOOL,
     },
 
+    SparkFallback => {
+        doc: "Boolean property 'sparkFallback' says whether a query that \
+               cannot run on Spark runs locally instead. morel-rust has no \
+               Spark adapter, so the property has no effect; it exists so \
+               that the properties are morel-java's. Default is true.",
+        camel_name: "sparkFallback",
+        default: Some(PropVal::Bool(true)),
+        type: T_BOOL,
+    },
+
+    SparkPushDown => {
+        doc: "Boolean property 'sparkPushDown' says whether queries run on \
+               Spark. morel-rust has no Spark adapter, so the property has \
+               no effect; it exists so that the properties are \
+               morel-java's. Default is false.",
+        camel_name: "sparkPushDown",
+        default: Some(PropVal::Bool(false)),
+        type: T_BOOL,
+    },
+
     StringDepth => {
         doc: "Integer property 'stringDepth' is the length of strings at \
                which ellipsis begins. It is based upon the 'stringDepth' \
@@ -822,7 +851,12 @@ mod tests {
     #[test]
     fn test_all_properties() {
         let all_props = Prop::all();
-        assert_eq!(all_props.len(), 28);
+        assert_eq!(all_props.len(), 30);
+        // Morel-java's 26, and four of morel-rust's own.
+        let port_only = all_props.iter().filter(|p| p.is_port_only()).count();
+        assert_eq!(port_only, 4);
+        assert!(all_props.contains(&Prop::SparkFallback));
+        assert!(all_props.contains(&Prop::SparkPushDown));
         assert!(all_props.contains(&Prop::Directory));
         assert!(all_props.contains(&Prop::LineWidth));
         assert!(all_props.contains(&Prop::MaxUseDepth));

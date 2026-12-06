@@ -389,6 +389,54 @@ Sys.showAll;
 > val it = fn : unit -> (string * string) list
 showAll;
 > val it = fn : unit -> (string * string) list
+map
+  (fn (p,v) =>
+    (p, if p elem ["directory", "scriptDirectory", "banner", "productName",
+        "productVersion"]
+      then "?" else v))
+  (Sys.showAll ());
+> 1                    2
+> -------------------- -------------------------
+> banner               ?
+> colorScheme          NONE
+> directory            ?
+> excludeStructures    ^Test$
+> hybrid               true
+> inlinePassCount      5
+> lineWidth            SOME 78
+> matchCoverageEnabled true
+> matchStrict          false
+> maxUseDepth          SOME 50
+> now                  SOME 2024-01-01T00:00:00Z
+> output               TABULAR
+> printDepth           SOME 5
+> printLength          NONE
+> productName          ?
+> productVersion       ?
+> rangeMaxLength       16777215
+> rawStrings           SOME 2
+> relationalize        false
+> scriptDirectory      ?
+> sparkFallback        true
+> sparkPushDown        false
+> stringDepth          NONE
+> stringFold           NONE
+> terminalBackground   NONE
+> timeZone             SOME UTC
+>
+> val it : (string * string) list
+List.length (Sys.showAll ());
+> val it = 26 : int
+List.length (showAll ());
+> val it = 26 : int
+Sys.plan ();
+> val it = "apply(fnValue List.length, argCode apply0(fnValue Sys.showAll))"
+>   : string
+
+(* Test the product properties. The product name depends on the
+ * implementation, such as "morel-java", so test only its prefix. *)
+String.isPrefix "morel-" (Sys.show "productName");
+> val it = true : bool
 
 (*) Mask version number since it changes with each release
 String.size (Sys.show "productVersion") > 0;

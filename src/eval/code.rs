@@ -2934,9 +2934,12 @@ impl EagerF0 {
             }
             SysShowAll => {
                 // Return a list of (property_name, value) pairs.
+                // A property of morel-rust's own is not listed, so that
+                // the list is morel-java's.
                 let props = Prop::all();
                 let vals: Vec<Val> = props
                     .iter()
+                    .filter(|prop| !prop.is_port_only())
                     .map(|prop| {
                         let name = prop.camel_name().to_string();
                         Val::List(Rc::new(vec![
