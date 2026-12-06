@@ -883,10 +883,10 @@ id_list [1,2];
 id_list ["a","b"];
 > val it = ["a","b"] : string list
 id_list (true, 1);
-> stdIn:1.1-1.18 Error: Cannot deduce type: conflict: 'a list vs bool * int
+> stdIn:1.1-1.18 Error: Cannot deduce type: conflict: bool * int vs 'a list
 >   raised at: stdIn:1.1-1.18
 id_list (bag [false,true]);
-> stdIn:1.1-1.27 Error: Cannot deduce type: conflict: 'a bag vs 'b list
+> stdIn:1.1-1.27 Error: Cannot deduce type: conflict: 'a list vs 'b bag
 >   raised at: stdIn:1.1-1.27
 
 (* In a conflict or a cycle, a type variable is named 'a, 'b, ... in
@@ -894,7 +894,7 @@ id_list (bag [false,true]);
  * numbering; and a type is written as Morel writes it, bracketed where
  * it must be. *)
 fn (x, y) => x :: (y, y);
-> stdIn:1.1-1.25 Error: Cannot deduce type: conflict: 'a list vs 'b * 'b
+> stdIn:1.1-1.25 Error: Cannot deduce type: conflict: 'a * 'a vs 'b list
 >   raised at: stdIn:1.1-1.25
 fn (f, x) => f x + (f, f);
 > stdIn:1.1-1.26 Error: Cannot deduce type: cycle: variable 'a in ('b -> 'a) * ('b -> 'a)
@@ -943,7 +943,7 @@ first_pair [("a",true),("c",false)];
 > stdIn:1.1-1.36 Error: Cannot deduce type: conflict: string vs bool
 >   raised at: stdIn:1.1-1.36
 first_pair (bag [("a","b"),("c","d")]);
-> stdIn:1.1-1.39 Error: Cannot deduce type: conflict: 'a bag vs ('b * 'b) list
+> stdIn:1.1-1.39 Error: Cannot deduce type: conflict: ('a * 'a) list vs 'b bag
 >   raised at: stdIn:1.1-1.39
 
 (* Function that uses its argument in a query and therefore requires

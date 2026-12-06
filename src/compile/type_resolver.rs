@@ -3891,6 +3891,7 @@ impl TypeResolver {
                         self.reg_expr(&expr.kind, &expr.span, expr.id, v)
                     );
                 }
+                let terms_before = self.terms.len();
                 let lookup_result =
                     if let Some(bare_name) = name.strip_prefix("op ") {
                         // Try "op <name>" first, then fall back to bare name
@@ -3899,6 +3900,29 @@ impl TypeResolver {
                         env.get(name, self)
                     };
                 match lookup_result {
+                    Some(BindType::Val(Term::Variable(v2)))
+                    | Some(BindType::Constructor(Term::Variable(v2))) => {
+                        // The type of a built-in or an earlier
+                        // declaration is a fresh variable, equated with a
+                        // term whose parts are fresh variables too. Equate
+                        // the whole term, as morel-java does, so that a
+                        // conflict names its two types in morel-java's
+                        // order.
+                        //
+                        // A term that names an alias keeps its variable:
+                        // the alias is the type the variable was declared
+                        // with, and the node's own type is what it meets.
+                        let term = self.expand_new_terms(
+                            &Term::Variable(v2),
+                            terms_before,
+                        );
+                        let term = if self.names_alias(&term) {
+                            Term::Variable(v2)
+                        } else {
+                            term
+                        };
+                        self.equiv(&term, v);
+                    }
                     Some(BindType::Val(term))
                     | Some(BindType::Constructor(term)) => {
                         self.equiv(&term, v);
@@ -6933,6 +6957,42 @@ impl TypeResolver {
             pat: pat2,
             expr: expr2,
         })
+    }
+
+    /// Replaces each variable in `term` that an equation made since
+    /// `start` defines with the term it is equated with, recursively.
+    /// The variables that `type_to_term` made for the parts of a type
+    /// are expanded; its type variables, which no equation defines, are
+    /// not.
+    fn expand_new_terms(&self, term: &Term, start: usize) -> Term {
+        match term {
+            Term::Variable(v) => self.terms[start..]
+                .iter()
+                .find(|(v2, _)| v2 == v)
+                .map_or_else(
+                    || term.clone(),
+                    |(_, t)| self.expand_new_terms(t, start),
+                ),
+            Term::Sequence(seq) => Term::Sequence(Sequence {
+                op: seq.op,
+                terms: seq
+                    .terms
+                    .iter()
+                    .map(|t| self.expand_new_terms(t, start))
+                    .collect(),
+            }),
+        }
+    }
+
+    /// Whether a term, or any part of it, is a type alias.
+    fn names_alias(&self, term: &Term) -> bool {
+        match term {
+            Term::Variable(_) => false,
+            Term::Sequence(seq) => {
+                self.unifier.op_name(&seq.op).starts_with(ALIAS_PREFIX)
+                    || seq.terms.iter().any(|t| self.names_alias(t))
+            }
+        }
     }
 
     /// Converts a type to a unification term.
