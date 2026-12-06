@@ -63,7 +63,7 @@ use crate::eval::session::Session;
 use crate::eval::string::Str;
 use crate::eval::string_cvt;
 use crate::eval::time;
-use crate::eval::val::{self, ClosureData, Val};
+use crate::eval::val::{self, ClosureData, Val, real_eq};
 use crate::eval::variant;
 use crate::eval::vector::Vector;
 use crate::eval::word;
@@ -4438,7 +4438,7 @@ impl Eager2 {
                 Val::Real(Real::copy_sign(a0.expect_real(), a1.expect_real()))
             }
             RealDivide => Val::Real(a0.expect_real() / a1.expect_real()),
-            RealEq => Val::Bool(a0.expect_real() == a1.expect_real()),
+            RealEq => Val::Bool(real_eq(a0.expect_real(), a1.expect_real())),
             RealFmt => Val::String((Real::fmt(&a0, a1.expect_real())).into()),
             RealFromManExp => {
                 // Type: {exp:int, man:real} -> real
@@ -4452,7 +4452,7 @@ impl Eager2 {
             RealMax => Val::Real(Real::max(a0.expect_real(), a1.expect_real())),
             RealMin => Val::Real(Real::min(a0.expect_real(), a1.expect_real())),
             RealMinus => Val::Real(a0.expect_real() - a1.expect_real()),
-            RealNe => Val::Bool(a0.expect_real() != a1.expect_real()),
+            RealNe => Val::Bool(!real_eq(a0.expect_real(), a1.expect_real())),
             RealPlus => Val::Real(a0.expect_real() + a1.expect_real()),
             RealRem => Val::Real(Real::rem(a0.expect_real(), a1.expect_real())),
             RealSameSign => {

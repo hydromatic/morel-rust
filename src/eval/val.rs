@@ -248,6 +248,14 @@ impl PartialEq for ClosureData {
 }
 
 // REVIEW Should we use `Into` or `From` traits?
+/// Whether two reals are equal, as Java's `Float.equals` decides and
+/// morel-java's `=` does: when they have the same bits, so `~0.0` is not
+/// `0.0`, or are both `nan`, so a `nan` equals itself, and `distinct` and
+/// `group` collapse duplicates of it.
+pub fn real_eq(a: f32, b: f32) -> bool {
+    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+}
+
 /// The rows of a [`Val::Relation`], read the first time they are
 /// needed and kept.
 pub struct Relation {
@@ -655,7 +663,7 @@ impl PartialEq for Val {
             (Val::Time(a), Val::Time(b)) => a == b,
             (Val::Int(a), Val::Int(b)) => a == b,
             (Val::Order(a), Val::Order(b)) => a == b,
-            (Val::Real(a), Val::Real(b)) => a == b,
+            (Val::Real(a), Val::Real(b)) => real_eq(*a, *b),
             (Val::Word(a), Val::Word(b)) => a == b,
             (Val::String(a), Val::String(b)) => a == b,
             (Val::List(a), Val::List(b)) => a == b,
@@ -708,9 +716,14 @@ impl Hash for Val {
                 o.hash(state);
             }
             Val::Real(f) => {
-                // Hash floats using their bit representation
+                // Hash floats using their bit representation, the same for
+                // every `nan`, as `real_eq` makes them equal.
                 5.hash(state);
-                f.to_bits().hash(state);
+                if f.is_nan() {
+                    f32::NAN.to_bits().hash(state);
+                } else {
+                    f.to_bits().hash(state);
+                }
             }
             Val::Word(w) => {
                 24.hash(state);

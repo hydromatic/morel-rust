@@ -2339,6 +2339,8 @@ from c: color;
  * last, and duplicates of it collapse. *)
 val nanValue = 0.0 / 0.0;
 > val nanValue = nan : real
+from r where r elem [2.0, nanValue, 1.0, nanValue];
+> val it = [1,2,nan] : real list
 
 (*) 'exists' and 'forall' ask only whether a row exists, and are unaffected.
 exists i where i elem [5, 4, 3];
