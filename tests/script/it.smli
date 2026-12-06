@@ -101,13 +101,9 @@ x;
 (* Morel-rust cannot yet type-resolve 'o' applied to lambdas, so this
  * section is validated but not evaluated. *)
 (*) 'it' holds a function value like any other, and can be applied.
-set("mode", "validate");
-> val it = () : unit
 (fn x => x + 1) o (fn x => x * 2);
 > val it = fn : int -> int
 it 5;
 > val it = 11 : int
-set("mode", "evaluate");
-> val it = () : unit
 
 (*) End it.smli

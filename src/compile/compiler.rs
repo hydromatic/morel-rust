@@ -61,14 +61,21 @@ use strum::IntoEnumIterator;
 /// from later statements. See [`LinkTable`] for the rationale.
 /// `consts`, if given, is the session and the shell in which the compiler
 /// evaluates an expression made of constants, once, at compile time.
+///
+/// `query` says whether the user wrote the statement's expression as a
+/// query. `scott.depts` prints as `<relation>`, but `from d in
+/// scott.depts` prints its rows, though the two may compile to the same
+/// code; so the value of a query is made a list, as in morel-java.
 pub fn compile_statement<'a>(
     type_map: &'a TypeMap,
     env: &Environment,
     decl: &Decl,
     link_table: &'a mut LinkTable,
     consts: Option<(&'a Session, &'a Kernel)>,
+    query: bool,
 ) -> Box<dyn CompiledStatement> {
     let mut compiler = Compiler::new(type_map, link_table, consts);
+    compiler.query = query;
     compiler.compile_statement(env, decl, None, &HashSet::new())
 }
 
@@ -88,6 +95,9 @@ struct Compiler<'a> {
     /// The session and shell in which to evaluate, at compile time, an
     /// expression made of constants; see [`Compiler::folded`].
     consts: Option<(&'a Session, &'a Kernel)>,
+    /// Whether the user wrote the statement's expression as a query; see
+    /// [`compile_statement`].
+    query: bool,
 }
 
 const UNIT_TYPE: Type = Type::Primitive(PrimitiveType::Unit);
@@ -106,6 +116,7 @@ impl<'a> Compiler<'a> {
             type_map,
             link_table,
             consts,
+            query: false,
         }
     }
 
@@ -443,6 +454,9 @@ impl<'a> Compiler<'a> {
                     code: expr_code.clone(),
                     pat: pat.clone(),
                     span: span.clone(),
+                    wrap: self.query
+                        && is_top_level
+                        && matches!(decl, Decl::NonRecVal(_)),
                     constructor_arg_types: self
                         .type_map
                         .constructor_arg_types
@@ -2710,6 +2724,9 @@ struct ValDeclAction {
     /// report the location of a 'Bind' exception when the pattern fails
     /// to match the value at run time.
     span: Option<Span>,
+    /// Whether the value is that of a query, which is a list even if it
+    /// is a relation.
+    wrap: bool,
     /// Constructor argument types for the pretty printer.
     constructor_arg_types: HashMap<String, Type>,
     /// Datatype constructor names for the pretty printer.
@@ -2727,6 +2744,12 @@ impl Action for ValDeclAction {
                 r.emit_effect(Effect::DeclFailed);
             }
             Ok(o) => {
+                let o = match o {
+                    Val::Relation(relation) if self.wrap => {
+                        Val::List(Rc::clone(relation.rows()))
+                    }
+                    o => o,
+                };
                 let pretty = Self::get_pretty(
                     &r.shell.config,
                     &self.constructor_arg_types,

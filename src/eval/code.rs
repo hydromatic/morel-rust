@@ -63,7 +63,7 @@ use crate::eval::session::Session;
 use crate::eval::string::Str;
 use crate::eval::string_cvt;
 use crate::eval::time;
-use crate::eval::val::{self, ClosureData, Val, real_eq};
+use crate::eval::val::{self, ClosureData, Relation, Val, real_eq};
 use crate::eval::variant;
 use crate::eval::vector::Vector;
 use crate::eval::word;
@@ -7033,11 +7033,17 @@ fn build_scott() -> (Type, Val) {
     .into_iter()
     .collect();
     let scott_type = Type::Record(false, scott_fields);
+    // Each table is a foreign relation, as in morel-java: it behaves as
+    // its rows, but prints as `<relation>`.
+    let relation = |rows: Val| -> Val {
+        let rows = rows.expect_list().to_vec();
+        Val::Relation(Rc::new(Relation::new(move || rows.clone())))
+    };
     let scott_val = Val::List(Rc::new(vec![
-        Val::List(Rc::new(vec![])), // bonuses (empty bag)
-        depts,
-        emps,
-        salgrades,
+        relation(Val::List(Rc::new(vec![]))), // bonuses (empty bag)
+        relation(depts),
+        relation(emps),
+        relation(salgrades),
     ]));
     (scott_type, scott_val)
 }

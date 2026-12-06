@@ -887,12 +887,8 @@ in
   f
 end;
 > val it = fn : int -> int
-set("mode", "validate");
-> val it = () : unit
 it 1;
 > val it = 26 : int
-set("mode", "evaluate");
-> val it = () : unit
 
 (*) Same as previous, using 'val rec'
 let
@@ -902,12 +898,8 @@ in
   f
 end;
 > val it = fn : int -> int
-set("mode", "validate");
-> val it = () : unit
 it 1;
 > val it = 26 : int
-set("mode", "evaluate");
-> val it = () : unit
 
 let
   fun odd 0 = false

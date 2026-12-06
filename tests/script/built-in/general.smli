@@ -67,16 +67,12 @@ Char.chr;
 General.`o` (Char.chr, String.size);
 > val it = fn : string -> char
 
-set("mode", "validate");
-> val it = () : unit
 General.`o` (Char.chr, String.size) "012345678901234567890123456789012";
 > val it = #"!" : char
 (op o) (Char.chr, String.size) "012345678901234567890123456789012";
 > val it = #"!" : char
 
 
-set("mode", "evaluate");
-> val it = () : unit
 
 val plusOne = fn x => x + 1;
 > val plusOne = fn : int -> int
@@ -85,8 +81,6 @@ val timesTwo = fn x => x * 2;
 val plusThree = fn x => x + 3;
 > val plusThree = fn : int -> int
 
-set("mode", "validate");
-> val it = () : unit
 plusOne o timesTwo;
 > val it = fn : int -> int
 (plusOne o timesTwo) 3;
@@ -97,14 +91,16 @@ plusOne o timesTwo o plusThree;
 > val it = 13 : int
 (plusOne o (timesTwo o plusThree)) 3;
 > val it = 13 : int
+set("mode", "validate");
+> val it = () : unit
 Sys.plan ();
 > val it =
 >   "apply(fnCode apply2(fnValue General.o, get(name plusOne), apply2(fnValue General.o, get(name timesTwo), get(name plusThree))), argCode constant(3))"
 >   : string
-
-
 set("mode", "evaluate");
 > val it = () : unit
+
+
 
 General.ignore;
 > val it = fn : 'a -> unit

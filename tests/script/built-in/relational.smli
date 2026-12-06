@@ -568,12 +568,8 @@ bag [] elem bag [bag [0], bag [], bag [1, 2]];
 > val it = false : bool
 (1, 2) notelem [(0, 1), (2, 3)];
 > val it = true : bool
-set("mode", "validate");
-> val it = () : unit
 Sys.plan ();
 > val it = "notElemSet(constant([1, 2]), set [[0, 1], [2, 3]])" : string
-set("mode", "evaluate");
-> val it = () : unit
 
 (* Repeat the above tests for the bag version of notelem. *)
 1 notelem bag [1, 2, 3];

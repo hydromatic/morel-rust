@@ -23,8 +23,6 @@ Sys.set ("printLength", 64);
 Sys.set ("lineWidth", 78);
 > val it = () : unit
 
-set("mode", "validate");
-> val it = () : unit
 scott;
 > val it =
 >   {bonuses=<relation>,depts=<relation>,emps=<relation>,salgrades=<relation>}
@@ -37,8 +35,6 @@ scott;
 > val it = <relation> : {deptno:int, dname:string, loc:string} bag
 scott.depts;
 > val it = <relation> : {deptno:int, dname:string, loc:string} bag
-set("mode", "evaluate");
-> val it = () : unit
 from d in scott.depts;
 > val it =
 >   [{deptno=10,dname="ACCOUNTING",loc="NEW YORK"},
@@ -226,29 +222,25 @@ val emp2 =
 >    {deptno=20,ename="FORD",job="ANALYST",salIn=fn},
 >    {deptno=10,ename="MILLER",job="CLERK",salIn=fn}]
 >   : {deptno:int, ename:string, job:string, salIn:decimal -> decimal} bag
-set("mode", "validate");
-> val it = () : unit
 from e in emp2
   yield {e.ename, e.job, salIn2020 = e.salIn (decimal "2020"),
     salIn2021 = e.salIn (decimal "2021")};
 > val it =
->   [{ename="SMITH",job="CLERK",salIn2020=960.0,salIn2021=1120.0},
->    {ename="ALLEN",job="SALESMAN",salIn2020=1680.0,salIn2021=1760.0},
->    {ename="WARD",job="SALESMAN",salIn2020=1312.5,salIn2021=1375.0},
+>   [{ename="SMITH",job="CLERK",salIn2020=960,salIn2021=1120},
+>    {ename="ALLEN",job="SALESMAN",salIn2020=1680,salIn2021=1760},
+>    {ename="WARD",job="SALESMAN",salIn2020=1312.5,salIn2021=1375},
 >    {ename="JONES",job="MANAGER",salIn2020=3123.75,salIn2021=3272.5},
->    {ename="MARTIN",job="SALESMAN",salIn2020=1312.5,salIn2021=1375.0},
->    {ename="BLAKE",job="MANAGER",salIn2020=2992.5,salIn2021=3135.0},
->    {ename="CLARK",job="MANAGER",salIn2020=2572.5,salIn2021=2695.0},
->    {ename="SCOTT",job="ANALYST",salIn2020=3150.0,salIn2021=3300.0},
->    {ename="KING",job="PRESIDENT",salIn2020=5250.0,salIn2021=5500.0},
->    {ename="TURNER",job="SALESMAN",salIn2020=1575.0,salIn2021=1650.0},
->    {ename="ADAMS",job="CLERK",salIn2020=1320.0,salIn2021=1540.0},
->    {ename="JAMES",job="CLERK",salIn2020=1140.0,salIn2021=1330.0},
->    {ename="FORD",job="ANALYST",salIn2020=3150.0,salIn2021=3300.0},
->    {ename="MILLER",job="CLERK",salIn2020=1560.0,salIn2021=1820.0}]
+>    {ename="MARTIN",job="SALESMAN",salIn2020=1312.5,salIn2021=1375},
+>    {ename="BLAKE",job="MANAGER",salIn2020=2992.5,salIn2021=3135},
+>    {ename="CLARK",job="MANAGER",salIn2020=2572.5,salIn2021=2695},
+>    {ename="SCOTT",job="ANALYST",salIn2020=3150,salIn2021=3300},
+>    {ename="KING",job="PRESIDENT",salIn2020=5250,salIn2021=5500},
+>    {ename="TURNER",job="SALESMAN",salIn2020=1575,salIn2021=1650},
+>    {ename="ADAMS",job="CLERK",salIn2020=1320,salIn2021=1540},
+>    {ename="JAMES",job="CLERK",salIn2020=1140,salIn2021=1330},
+>    {ename="FORD",job="ANALYST",salIn2020=3150,salIn2021=3300},
+>    {ename="MILLER",job="CLERK",salIn2020=1560,salIn2021=1820}]
 >   : {ename:string, job:string, salIn2020:decimal, salIn2021:decimal} bag
-set("mode", "evaluate");
-> val it = () : unit
 
 "end";
 > val it = "end" : string

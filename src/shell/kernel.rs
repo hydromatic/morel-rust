@@ -44,7 +44,7 @@ use crate::shell::error::Error;
 use crate::shell::prop::{Check, Mode, Output, Prop, PropVal};
 use crate::shell::statement::is_complete;
 use crate::shell::utils::strip_prefix;
-use crate::syntax::ast::Statement;
+use crate::syntax::ast::{DeclKind, ExprKind, Statement};
 use crate::syntax::parser;
 use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -1365,12 +1365,21 @@ impl Kernel {
         let compiled_statement = {
             let mut link_table = self.link_table.borrow_mut();
             let session = self.session.borrow();
+            // Whether the user wrote the statement's expression as a
+            // query, `from d in scott.depts` rather than `scott.depts`.
+            let query = matches!(
+                &resolved.decl.kind,
+                DeclKind::Val(_, _, binds)
+                    if binds.len() == 1
+                        && matches!(binds[0].expr.kind, ExprKind::From(_))
+            );
             compiler::compile_statement(
                 &resolved.type_map,
                 &self.environment,
                 &decl3,
                 &mut link_table,
                 Some((&session, self)),
+                query,
             )
         };
         let mut result = String::new();
