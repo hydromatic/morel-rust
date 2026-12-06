@@ -20,6 +20,7 @@ use crate::compile::type_resolver::TypeResolver;
 use crate::eval::code::LIBRARY;
 use crate::eval::val::Val;
 use crate::unify::unifier::{Term, Var};
+use regex::Regex;
 use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 use std::rc::Rc;
@@ -138,6 +139,13 @@ impl TypeEnv for FunTypeEnv {
                 })
             }
             BuiltIn::Record(r) => {
+                if self
+                    .exclude
+                    .as_ref()
+                    .is_some_and(|re| re.is_match(r.name()))
+                {
+                    return None;
+                }
                 let t = lib.structure_type(r)?;
                 Some(BindType::Val(Term::Variable(tr.type_to_term(t))))
             }
@@ -219,6 +227,20 @@ impl SimpleTypeEnv {
 #[derive(Clone)]
 pub struct FunTypeEnv {
     pub parent: Rc<dyn TypeEnv>,
+    /// Built-in structures whose name matches are not in the
+    /// environment; see the `excludeStructures` property.
+    pub exclude: Option<Rc<Regex>>,
+}
+
+impl FunTypeEnv {
+    /// Creates the environment of built-ins, without the structures whose
+    /// name matches `exclude`.
+    pub fn new(exclude: Option<Rc<Regex>>) -> Self {
+        Self {
+            parent: Rc::new(EmptyTypeEnv {}),
+            exclude,
+        }
+    }
 }
 
 /// Type environment that binds one name to a *type scheme*, and delegates

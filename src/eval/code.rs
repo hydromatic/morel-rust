@@ -2829,13 +2829,7 @@ impl EagerF0 {
                 // name matches it (by default the synthetic `Test`
                 // structure) are hidden from the environment. An empty
                 // regex disables filtering.
-                let exclude = r
-                    .session
-                    .config
-                    .exclude_structures
-                    .as_ref()
-                    .filter(|s| !s.is_empty())
-                    .and_then(|s| regex::Regex::new(s).ok());
+                let exclude = r.session.excluded_structures.clone();
 
                 // Add all built-in structures.
                 for record in BuiltInRecord::iter() {
@@ -4072,7 +4066,7 @@ impl Eager1 {
                     Val::Int(items.iter().map(Val::expect_int).sum())
                 }
             }
-            TestFoo => a0.clone(),
+            TestFoo => Val::Int(a0.expect_int() + 1),
             TestHighlight => {
                 Val::String(highlight_concise(a0.expect_string()).into())
             }

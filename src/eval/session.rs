@@ -23,7 +23,7 @@ use crate::compile::library::{
     BuiltInFunction, built_in_datatype_constructors,
 };
 use crate::compile::type_env::{
-    BindType, EmptyTypeEnv, FunTypeEnv, SimpleTypeEnv, TypeEnv, TypeEnvBuilder,
+    BindType, FunTypeEnv, SimpleTypeEnv, TypeEnv, TypeEnvBuilder,
 };
 use crate::compile::type_resolver::{
     BindingKind, CheckPredicates, Resolved, TypeResolver,
@@ -38,6 +38,7 @@ use crate::shell::error::Error;
 use crate::shell::prop::{Configurable, Output, Prop, PropVal};
 use crate::syntax::ast::Statement;
 use crate::unify::unifier::Term;
+use regex::Regex;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -57,6 +58,11 @@ pub struct Session {
     pub post_inline_decl: Option<Decl>,
     /// The accumulated type environment (bindings from previous statements).
     pub type_env: Rc<dyn TypeEnv>,
+    /// The built-in structures that the environment excludes: those whose
+    /// name matches the `excludeStructures` property as it was when the
+    /// environment was last cleared (as in morel-java, setting the
+    /// property takes effect at the next `Sys.clearEnv`).
+    pub excluded_structures: Option<Rc<Regex>>,
     /// Accumulated type bindings from all statements. When a name is
     /// redefined, HashMap::insert naturally overwrites the old binding.
     /// The bool indicates whether this is a constructor (true) or a
@@ -138,10 +144,11 @@ impl Session {
     /// Creates a session.
     pub fn new() -> Self {
         // Initialize type environment with built-in functions
-        let empty_type_env = EmptyTypeEnv {};
-        let type_env = FunTypeEnv {
-            parent: Rc::new(empty_type_env) as Rc<dyn TypeEnv>,
-        };
+        let config = Config::default();
+        let excluded_structures = exclude_regex(
+            config.exclude_structures.as_ref().map(|s| s.as_str()),
+        );
+        let type_env = FunTypeEnv::new(excluded_structures.clone());
         // Seed built-in overloads for functions with both list and
         // bag forms (e.g. List.only / Bag.only, both global as "only").
         let mut overloads: HashMap<String, Vec<Type>> = HashMap::new();
@@ -163,11 +170,12 @@ impl Session {
         // declarations are resolved.
         let datatype_constructors = built_in_datatype_constructors();
         Session {
-            config: Config::default(),
+            config,
             code: None,
             pre_inline_decl: None,
             post_inline_decl: None,
             type_env: Rc::new(type_env) as Rc<dyn TypeEnv>,
+            excluded_structures,
             type_bindings: HashMap::new(),
             type_aliases: HashMap::new(),
             type_checks: HashMap::new(),
@@ -400,13 +408,25 @@ impl Session {
         self.rebuild_type_env();
     }
 
+    /// Clears the environment: forgets the bindings of previous
+    /// statements, and excludes the built-in structures that the
+    /// `excludeStructures` property now names.
+    pub fn clear_env(&mut self) {
+        self.type_bindings.clear();
+        self.fn_bindings.clear();
+        self.rec_fn_bindings.clear();
+        self.excluded_structures = exclude_regex(
+            self.config.exclude_structures.as_ref().map(|s| s.as_str()),
+        );
+        self.type_env =
+            Rc::new(FunTypeEnv::new(self.excluded_structures.clone()))
+                as Rc<dyn TypeEnv>;
+    }
+
     /// Rebuilds the type environment from the accumulated bindings,
     /// keeping the built-ins as the base.
     fn rebuild_type_env(&mut self) {
-        let empty_type_env = EmptyTypeEnv {};
-        let fun_type_env = FunTypeEnv {
-            parent: Rc::new(empty_type_env) as Rc<dyn TypeEnv>,
-        };
+        let fun_type_env = FunTypeEnv::new(self.excluded_structures.clone());
         self.type_env = Rc::new(ResolvedTypeEnv {
             parent: Rc::new(fun_type_env) as Rc<dyn TypeEnv>,
             bindings: self.type_bindings.clone(),
@@ -750,4 +770,12 @@ impl Clone for SessionAwareEnv {
             runtime_bindings: self.runtime_bindings.clone(),
         }
     }
+}
+
+/// Compiles the value of the `excludeStructures` property, a regular
+/// expression that a structure's whole name must match, as in Java. An
+/// empty or invalid expression excludes nothing.
+pub fn exclude_regex(pattern: Option<&str>) -> Option<Rc<Regex>> {
+    let pattern = pattern.filter(|p| !p.is_empty())?;
+    Regex::new(&format!("^(?:{pattern})$")).ok().map(Rc::new)
 }

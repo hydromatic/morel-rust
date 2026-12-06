@@ -106,7 +106,7 @@ Sys.show "stringFold";
 
 (* A value of the wrong type is refused, and the message names the property
  * and the Morel type the property will take. It does not name the value it
- * rejected, nor any Rust type. *)
+ * rejected, nor any Java type. *)
 Sys.set ("hybrid", 1);
 > uncaught exception Fail [Fail: value for property 'hybrid' must have type 'bool']
 >   raised at: stdIn:1.1-1.22
@@ -239,7 +239,7 @@ List.foldl (op +) (decimal "0") [decimal "1.5", decimal "2"];
 (* Error messages ----------------------------------------------------
  * Unbound-variable errors include the source position.
  * Single-character identifiers produce a single-column position;
- * longer identifiers produce a column range.
+ * longer identifiers produce * a column range.
  *)
 val x = z;
 > stdIn:1.9 Error: unbound variable or constructor: z
@@ -251,6 +251,32 @@ val x = abc;
 (*) Nested block comments ([MOREL-306])
 (* outer (* inner *) still outer *) 1 + 2;
 > val it = 3 : int
+
+(* -------------------------------------------------------------------
+ * [MOREL-342] Conditional inclusion of built-in structures
+ *)
+
+(*) By default, the Test structure is excluded.
+Test.foo 1;
+> stdIn:1.1-1.5 Error: unbound variable or constructor: Test
+>   raised at: stdIn:1.1-1.5
+
+(*) After setting excludeStructures to "", Test is visible.
+Sys.set ("excludeStructures", "");
+> val it = () : unit
+Sys.clearEnv ();
+> val it = () : unit
+Test.foo 1;
+> val it = 2 : int
+
+(*) After unsetting excludeStructures, Test is excluded again.
+Sys.unset "excludeStructures";
+> val it = () : unit
+Sys.clearEnv ();
+> val it = () : unit
+Test.foo 1;
+> stdIn:1.1-1.5 Error: unbound variable or constructor: Test
+>   raised at: stdIn:1.1-1.5
 
 (* -------------------------------------------------------------------
  * A "let" body can use earlier declarations of the same "let".
