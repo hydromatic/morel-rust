@@ -214,7 +214,8 @@ edge(1,2). edge(2,3).";
 
 (*) Execute: parse failure surfaces an ERROR variant.
 Datalog.execute ".decl edge(x:int";
-> val it = "Parse error: Encountered \"<EOF>\" at line 1, column 16.\nWas expecting one of:\n    \")\" ...\n    \",\" ...\n    "
+> val it =
+>   "Parse error: Encountered \"<EOF>\" at line 1, column 16.\nWas expecting one of:\n    \")\" ...\n    \",\" ...\n    "
 >   : string variant
 
 (*) Execute: analysis failure surfaces an ERROR variant.
@@ -277,7 +278,7 @@ Datalog.execute ".decl dept(deptno:int, dname:string, loc:string)
 Datalog.execute ".decl dept(deptno:int, dname:string, loc:string)
 .input dept \"data/scott/missing.csv\"
 .output dept";
-> val it = "Compilation error: Input file not found: data/scott/missing.csv (resolved to tests/data/scott/missing.csv)"
+> val it = "Compilation error: Input file not found: data/scott/missing.csv"
 >   : string variant
 
 (*) End built-in/datalog.smli

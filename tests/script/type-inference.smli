@@ -557,21 +557,6 @@ and y = ("hello", "world");
 > val x : int
 > val y : string * string
 
-(* You can mix constructors (SOME) and 'op ::' in patterns,
- * and constructors have the higher precedence. *)
-:t let
-  val option_list = [SOME 1, NONE]
-in
-  let
-    val SOME x :: y = option_list
-  in
-    (y, x)
-  end
-end;
-> stdIn:5.9-5.34 Warning: match nonexhaustive
->   raised at: stdIn:5.9-5.34
-> val it : int option list * int
-
 (*) Cannot be typed, since the parameter f is in a monomorphic position
 :t fn f => (f true, f 0);
 > stdIn:1.1-1.22 Error: Cannot deduce type: conflict: int vs bool

@@ -166,11 +166,12 @@ fn load_input_files(
             Some(dir) => dir.join(&file_name),
             None => PathBuf::from(&file_name),
         };
+        // The name appears as written, not as the path it resolved to,
+        // so the message does not depend on where the shell is running.
         let content = fs::read_to_string(&path).map_err(|_| {
             DatalogError::Analysis(format!(
-                "Input file not found: {} (resolved to {})",
-                file_name,
-                path.display()
+                "Input file not found: {}",
+                file_name
             ))
         })?;
 
