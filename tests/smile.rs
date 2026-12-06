@@ -188,8 +188,18 @@ fn built_in_general() {
 }
 
 #[test]
+fn built_in_ieee_real() {
+    run_script("tests/script/built-in/ieee-real.smli");
+}
+
+#[test]
 fn built_in_int() {
     run_script("tests/script/built-in/int.smli");
+}
+
+#[test]
+fn built_in_int_inf() {
+    run_script("tests/script/built-in/int-inf.smli");
 }
 
 #[test]
