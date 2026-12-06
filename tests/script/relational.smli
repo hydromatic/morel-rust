@@ -3138,11 +3138,11 @@ end;
 
 
 (*) Identity aggregate function (equivalent to SQL's COLLECT)
-(* TODO: Type inference gets confused because it doesn't
+(* Type inference gets confused because it doesn't
  * know whether 'id' is 'a list' or 'a bag'. When
  * [MOREL-343] "Allow type variables in type constraints"
- * is fixed, we will be able to constrain 'x' to 'a list' or 'a bag'.
- *
+ * is fixed, we will be able to constrain 'x' to 'a list' or 'a bag'. *)
+(* TODO
 let
   fun id x = x
 in
@@ -3157,6 +3157,21 @@ end;
 >     rows=[{deptno=30,id=102,name="Shaggy"},{deptno=30,id=103,name="Scooby"}]}]
 >   : {deptno:int, rows:{deptno:int, id:int, name:string} list} list
 *)
+(*) begin port-only: morel-java gives 'rows' a bag type, though 'emps' is a list
+let
+  fun id x = x
+in
+  from e in emps
+  group e.deptno compute {rows = id over e}
+  order deptno
+end;
+> val it =
+>   [{deptno=10,rows=[{deptno=10,id=100,name="Fred"}]},
+>    {deptno=20,rows=[{deptno=20,id=101,name="Velma"}]},
+>    {deptno=30,
+>     rows=[{deptno=30,id=102,name="Shaggy"},{deptno=30,id=103,name="Scooby"}]}]
+>   : {deptno:int, rows:{deptno:int, id:int, name:string} list} list
+(*) end port-only
 
 (*) Identity aggregate function, using Fn.id
 from e in emps

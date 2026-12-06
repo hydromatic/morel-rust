@@ -58,6 +58,21 @@ contains the commit named in the `Propagates` line, and check
 commit and its parent, so the answer does not change as morel-java
 moves on. Both it and `fullMake` must pass before committing.
 
+A test that morel-rust keeps and morel-java does not have -- for
+example, one on which morel-java is wrong -- goes in a block that
+gives the reason:
+
+```
+(*) begin port-only: <reason>
+...
+(*) end port-only
+```
+
+The gate removes such blocks before comparing a file with
+morel-java's, so a kept test neither counts as divergence nor hides
+any. Blocks do not nest, and the gate fails on a block without a
+reason or an end. New tests otherwise start in morel-java.
+
 ### Commit message
 
 Use the original morel-java commit summary as the first line of

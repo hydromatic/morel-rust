@@ -244,12 +244,26 @@ fn arg =>
     List.length a_list
   end;
 > val it = fn : 'a -> int
-set("mode", "evaluate");
-> val it = () : unit
 *)
 (* TODO Previous should be
 > val it = fn : string -> int
 *)
+(*) begin port-only: morel-java gives a qualified type, {o3 : 'a -> 'b list} => 'a -> int
+set("mode", "evaluate");
+> val it = () : unit
+fn arg =>
+  let
+    over o3
+    val inst o3 = fn b: bool => if b then 1 else 0
+    val inst o3 = fn s: string => [true]
+    val a_list = o3 arg
+  in
+    List.length a_list
+  end;
+> val it = fn : string -> int
+set("mode", "validate");
+> val it = () : unit
+(*) end port-only
 
 (* -------------------------------------------------------------------
  * Very simple case. 'o4', when applied to an option, yields a list of the
@@ -346,8 +360,6 @@ val inst unsort = fn aBag: 'a multiset => aBag;
 unsort (MULTI_CONS (1, MULTI_CONS (2, MULTI_NIL)));
 > val it = MULTI_CONS (1,MULTI_CONS (2,MULTI_NIL)) : int multiset
 
-set("mode", "validate");
-> val it = () : unit
 (*) The list variant still works.
 unsort [4];
 > val it = MULTI_CONS (4,MULTI_NIL) : int multiset

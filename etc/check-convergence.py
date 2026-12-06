@@ -178,6 +178,48 @@ def file_at(repo, commit, prefix, rel):
     return out if out is not None else ""
 
 
+# A section that morel-rust keeps and morel-java does not have, such as
+# a test on which morel-java is wrong, is marked
+#
+#   (*) begin port-only: <reason>
+#   ...
+#   (*) end port-only
+#
+# and is removed from morel-rust's file before it is compared, so that it
+# neither counts as divergence nor hides any. To Morel both lines are
+# ordinary comments.
+PORT_ONLY_BEGIN = "(*) begin port-only:"
+PORT_ONLY_END = "(*) end port-only"
+
+
+def strip_port_only(content, where):
+    """Removes the port-only blocks from a script's content. Exits with
+    an error if a block has no reason, is nested in another, or is not
+    closed; `where` names the file in the message."""
+    out = []
+    begin = None
+    for n, line in enumerate(content.splitlines(keepends=True), 1):
+        stripped = line.strip()
+        if stripped.startswith(PORT_ONLY_BEGIN):
+            if begin is not None:
+                sys.exit(f"error: {where}:{n}: port-only block inside the "
+                         f"one that begins at line {begin}")
+            if not stripped[len(PORT_ONLY_BEGIN):].strip():
+                sys.exit(f"error: {where}:{n}: port-only block without a "
+                         f"reason")
+            begin = n
+        elif stripped == PORT_ONLY_END:
+            if begin is None:
+                sys.exit(f"error: {where}:{n}: end of a port-only block "
+                         f"that did not begin")
+            begin = None
+        elif begin is None:
+            out.append(line)
+    if begin is not None:
+        sys.exit(f"error: {where}:{begin}: port-only block without an end")
+    return "".join(out)
+
+
 def diff_lines(a, b):
     """Number of differing lines between two file contents (added + removed,
     ignoring the unified-diff header lines)."""
@@ -296,11 +338,15 @@ def main():
             deferred.append(rel)
             continue
         before = diff_lines(
-            file_at(rust_repo, rust_parent, RUST_PREFIX, rel),
+            strip_port_only(
+                file_at(rust_repo, rust_parent, RUST_PREFIX, rel),
+                f"{rust_parent[:9]}:{RUST_PREFIX}{rel}"),
             file_at(args.java_repo, java_parent, JAVA_PREFIX, rel),
         )
         after = diff_lines(
-            file_at(rust_repo, rust, RUST_PREFIX, rel),
+            strip_port_only(
+                file_at(rust_repo, rust, RUST_PREFIX, rel),
+                f"{rust[:9]}:{RUST_PREFIX}{rel}"),
             file_at(args.java_repo, java, JAVA_PREFIX, rel),
         )
         net_before += before
