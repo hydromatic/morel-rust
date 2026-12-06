@@ -4111,7 +4111,7 @@ impl TypeResolver {
             }
             ExprKind::OpSection(name) => {
                 let op_name = format!("op {}", name);
-                match env.get(&op_name, self).or_else(|| env.get(name, self)) {
+                match env.get(&op_name, self) {
                     Some(BindType::Val(term))
                     | Some(BindType::Constructor(term)) => {
                         self.equiv(&term, v);
