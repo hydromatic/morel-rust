@@ -34,6 +34,7 @@ use std::collections::HashMap;
 use std::fmt::{Debug, Display, Formatter, Result as FmtResult};
 use std::ops::Deref;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Expression.
 #[derive(Clone, Debug)]
@@ -369,7 +370,7 @@ impl Expr {
             }
             Expr::Fn(_, arms, _) => beside(text("fn "), matches_doc(arms)),
             Expr::From(_, steps) => beside(text("from"), steps_doc(steps)),
-            Expr::Identifier(_, name) => text(name),
+            Expr::Identifier(_, name) => text(&id_text(name)),
             Expr::Let(_, decls, body) => {
                 let decls_str = decls
                     .iter()
@@ -487,19 +488,24 @@ thread_local! {
 
 /// Values bound to names, by the address of their elements; see
 /// [`set_named_values`].
-type NamedValues = HashMap<usize, (Rc<Vec<Val>>, String)>;
+/// Each value is kept with its name, so that its address is not reused
+/// while it is recorded.
+type NamedValues = HashMap<usize, (Val, String)>;
 
 /// Records the values bound to names in earlier statements, so that a
 /// value the inliner puts in place of its name is written, in a plan, as
 /// the name, as morel-java writes it.
 ///
-/// Only a value that is a list -- a collection, a record or a tuple -- is
-/// recorded: it is recognized by the address of its elements, which the
-/// inliner's copy shares, so a value that is merely equal to it is not
-/// mistaken for it. A primitive value has no address, and is written as
-/// itself, as morel-java writes it. `it` is not recorded, since it so
-/// often names a value that another name also does. Where two names
-/// share a value, the first in alphabetical order is used.
+/// Only a value that is a list -- a collection, a record or a tuple -- or
+/// a function of the program's own is recorded: it is recognized by the
+/// address of its elements or its code, which the inliner's copy shares,
+/// so a value that is merely equal to it is not mistaken for it. A
+/// function is written as its name, `factorial 5`, as morel-java writes
+/// a call of a function that it does not inline. A primitive value has
+/// no address, and is written as itself, as morel-java writes it. `it`
+/// is not recorded, since it so often names a value that another name
+/// also does. Where two names share a value, the first in alphabetical
+/// order is used.
 pub fn set_named_values(bindings: &HashMap<String, Val>) {
     let mut names: Vec<&String> = bindings.keys().collect();
     names.sort();
@@ -509,11 +515,10 @@ pub fn set_named_values(bindings: &HashMap<String, Val>) {
         if name == "it" {
             continue;
         }
-        if let Some(Val::List(items)) = bindings.get(name) {
-            map.insert(
-                Rc::as_ptr(items) as usize,
-                (Rc::clone(items), name.clone()),
-            );
+        if let Some(v) = bindings.get(name)
+            && let Some(address) = value_address(v)
+        {
+            map.insert(address, (v.clone(), name.clone()));
         }
     }
     NAMED_VALUES.with(|cell| *cell.borrow_mut() = map);
@@ -522,14 +527,32 @@ pub fn set_named_values(bindings: &HashMap<String, Val>) {
 /// The name of a value bound in an earlier statement; see
 /// [`set_named_values`].
 fn value_name(value: &Val) -> Option<String> {
-    let Val::List(items) = value else {
-        return None;
-    };
-    NAMED_VALUES.with(|cell| {
-        cell.borrow()
-            .get(&(Rc::as_ptr(items) as usize))
-            .map(|(_, name)| name.clone())
-    })
+    let address = value_address(value)?;
+    NAMED_VALUES
+        .with(|cell| cell.borrow().get(&address).map(|(_, name)| name.clone()))
+}
+
+/// Writes a name as a plan does: a reserved word in back-ticks, as in
+/// `` val `left` = INL "a" ``, so that it reads back as a name.
+fn id_text(name: &str) -> String {
+    if parser::is_reserved_word(name) {
+        format!("`{}`", name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// The address that identifies a value that a name may stand for: that
+/// of a list's elements, or of a function's code.
+fn value_address(value: &Val) -> Option<usize> {
+    match value {
+        Val::List(items) => Some(Rc::as_ptr(items) as usize),
+        Val::Code(code) => Some(Arc::as_ptr(code) as *const u8 as usize),
+        Val::Closure(closure) => {
+            Some(Arc::as_ptr(closure) as *const u8 as usize)
+        }
+        _ => None,
+    }
 }
 
 /// Registers a relation that a plan names rather than writes out.
@@ -2487,7 +2510,7 @@ impl Display for Pat {
                     _ => write!(f, "{}({})", name, pat),
                 }
             }
-            Pat::Identifier(_, name) => write!(f, "{}", name),
+            Pat::Identifier(_, name) => write!(f, "{}", id_text(name)),
             Pat::List(_, pats) => {
                 let pats_str = pats
                     .iter()

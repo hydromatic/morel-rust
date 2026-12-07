@@ -463,6 +463,15 @@ in
   case `left` of INL s => "left:" ^ s | INR s => "right:" ^ s
 end;
 > val it = "left:a" : string
+Sys.planEx "~1";
+> val it =
+>   {_|
+> val it =
+>   let
+>     val `left` = INL "a"
+>   in
+>     case `left` of INL(s) => "left:" ^ s | INR(s_1) => "right:" ^ s_1
+>   end|_} : string
 Sys.planEx "1";
 > val it = "val it = #`^` String (\"left:\", \"a\")" : string
 
@@ -549,12 +558,16 @@ val rec factorial = fn n => if n < 2 then 1 else n * factorial (n - 1);
 > val factorial = fn : int -> int
 factorial 5;
 > val it = 120 : int
+Sys.planEx "0";
+> val it = "val it = factorial 5" : string
 
 (*) Polymorphic functions are NOT inlined (require type unification).
 val id = fn x => x;
 > val id = fn : 'a -> 'a
 id 42;
 > val it = 42 : int
+Sys.planEx "0";
+> val it = "val it = id 42" : string
 
 (*) Functions that reference other inlinable values are also inlined.
 val offset = 100;
