@@ -533,11 +533,6 @@ pub struct Resolver<'a> {
     /// instance, and its type. A use of the name at an abstract type
     /// refers to the parameter, as in morel-java's `Resolver`.
     dictionary_params: RefCell<HashMap<String, (String, Rc<Type>)>>,
-    /// How many `let`s the declaration being resolved is in. A value
-    /// with a qualified type declared in a `let` is not given dictionary
-    /// parameters: the type resolver generalizes it as a term, so its
-    /// uses do not re-create its predicates, and could not pass them.
-    let_depth: Cell<usize>,
     /// Collection kind (`Some(true)` = bag, `Some(false)` = list) of the
     /// input to the `compute`/`group`/`into` step currently being resolved.
     /// Used to dispatch an overloaded aggregate function (e.g.
@@ -697,7 +692,6 @@ impl<'a> Resolver<'a> {
             self_fns: RefCell::new(HashSet::new()),
             fn_env: RefCell::new(expander::FnEnv::new()),
             dictionary_params: RefCell::new(HashMap::new()),
-            let_depth: Cell::new(0),
             aggregate_input_is_bag: Cell::new(None),
             temp_counter: Cell::new(0),
             query_depth: Cell::new(0),
@@ -2812,10 +2806,8 @@ impl<'a> Resolver<'a> {
                 // resolving the body, so postfix calls in the body can
                 // dispatch to them.
                 self.register_self_fns(decls);
-                self.let_depth.set(self.let_depth.get() + 1);
                 let resolved_decls: Vec<_> =
                     decls.iter().map(|d| self.resolve_decl(d)).collect();
-                self.let_depth.set(self.let_depth.get() - 1);
                 // The functions this `let` binds are in scope for its
                 // body, and grounding a query there may need to
                 // inline one: `where p x` says nothing about `x`
@@ -4532,11 +4524,10 @@ impl<'a> Resolver<'a> {
                 // `toCoreWithDictionaries` makes it; a bare reference to
                 // another such value already does.
                 Type::Qualified(predicates, _)
-                    if self.let_depth.get() == 0
-                        && !matches!(
-                            val_bind.expr.kind,
-                            ExprKind::Identifier(_)
-                        ) =>
+                    if !matches!(
+                        val_bind.expr.kind,
+                        ExprKind::Identifier(_)
+                    ) =>
                 {
                     self.resolve_with_dictionaries(
                         predicates,

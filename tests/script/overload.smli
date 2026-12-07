@@ -78,8 +78,6 @@ demo (3,"four");
  * that 'first' and 'second' are not also overloaded at top level. *)
 Sys.clearEnv ();
 > val it = () : unit
-set("mode", "validate");
-> val it = () : unit
 let
   over first
   over second
@@ -92,8 +90,6 @@ in
   (demo (3, "four", 5), demo (3, "four"))
 end;
 > val it = (("four",3),("four",3)) : (string * int) * (string * int)
-set("mode", "evaluate");
-> val it = () : unit
 
 (* -------------------------------------------------------------------
  * A single overloaded name applied to an argument of unknown type also

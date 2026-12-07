@@ -256,6 +256,13 @@ pub struct SchemeTypeEnv {
     pub name: String,
     pub term: Term,
     pub gen_vars: Vec<Var>,
+    /// The overload constraints that the binding left unresolved and
+    /// that constrain its generalized variables -- the predicates of its
+    /// qualified type: each its overload's name, the term it constrains,
+    /// and the candidate instances' types. Each lookup re-creates them
+    /// on the instantiated variables, as a top-level qualified type's
+    /// lookup does.
+    pub predicates: Vec<(String, Term, Vec<Term>)>,
 }
 
 impl TypeEnv for SchemeTypeEnv {
@@ -268,6 +275,13 @@ impl TypeEnv for SchemeTypeEnv {
             .iter()
             .map(|g| (*g, Term::Variable(t.variable())))
             .collect();
+        for (overload, term, candidates) in &self.predicates {
+            t.add_predicate_constraint(
+                overload,
+                &term.apply(&fresh),
+                candidates,
+            );
+        }
         Some(BindType::Val(self.term.apply(&fresh)))
     }
 

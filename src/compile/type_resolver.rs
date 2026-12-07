@@ -2076,6 +2076,35 @@ impl TypeResolver {
         }
     }
 
+    /// Re-creates, at a use of a generalized `let` binding, one of the
+    /// overload constraints its value left unresolved: `term` is the
+    /// constrained term with the binding's variables instantiated, and
+    /// each candidate is instantiated afresh, as an instance is at any
+    /// use.
+    pub(crate) fn add_predicate_constraint(
+        &mut self,
+        name: &str,
+        term: &Term,
+        candidates: &[Term],
+    ) {
+        let v = self.variable();
+        self.equiv(term, &v);
+        let candidates = candidates
+            .iter()
+            .map(|c| {
+                let mut vars = Vec::new();
+                c.collect_vars(&mut vars);
+                let fresh: HashMap<Var, Term> = vars
+                    .into_iter()
+                    .map(|v| (v, Term::Variable(self.variable())))
+                    .collect();
+                c.apply(&fresh)
+            })
+            .collect();
+        self.overload_constraints
+            .push(Constraint::named(v, candidates, name));
+    }
+
     /// Returns an overload's candidate types for one use: a polymorphic
     /// instance seeded from an earlier statement is instantiated afresh,
     /// with new variables for its type variables.
@@ -2886,6 +2915,23 @@ impl TypeResolver {
             return env.bind_all(term_map);
         };
         let subst = unify_result.substitution;
+        let residual: Vec<(String, Term, Vec<Term>)> = unify_result
+            .residual_constraints
+            .iter()
+            .filter_map(|i| {
+                let c = &self.overload_constraints[*i];
+                c.name.as_ref().map(|n| {
+                    (
+                        n.clone(),
+                        subst.resolve_term(&Term::Variable(c.var)),
+                        c.candidates
+                            .iter()
+                            .map(|ct| subst.resolve_term(ct))
+                            .collect(),
+                    )
+                })
+            })
+            .collect();
 
         // The type variables that are free in the enclosing environment:
         // everything reachable by resolving a variable that existed before
@@ -2926,10 +2972,22 @@ impl TypeResolver {
                 // Monomorphic.
                 env2 = env2.bind(name.clone(), term.clone());
             } else {
+                // The unresolved overload constraints on the generalized
+                // variables are the binding's predicates.
+                let predicates = residual
+                    .iter()
+                    .filter(|(_, t, _)| {
+                        let mut vars = Vec::new();
+                        t.collect_vars(&mut vars);
+                        vars.iter().any(|v| gen_vars.contains(v))
+                    })
+                    .cloned()
+                    .collect();
                 env2 = Rc::new(SchemeTypeEnv {
                     parent: env2,
                     name: name.clone(),
                     term: resolved,
+                    predicates,
                     gen_vars,
                 });
             }
