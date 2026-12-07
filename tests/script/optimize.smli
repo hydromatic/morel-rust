@@ -1337,11 +1337,15 @@ Sys.planEx "-1";
 >   {_|
 > val it =
 >   project x [#a x] : int list
->     filter x [#nonEmpty Relational (r$0[x])] : {a:int, b:int} list
+>     filter x [let
+>           val v$0 = x
+>         in
+>           #nonEmpty Relational (r$0[v$0])
+>         end] : {a:int, b:int} list
 >       xs : {a:int, b:int} list
 >
-> r$0[x] =
->   filter y [#c y > #b x] : {c:int, d:int} list
+> r$0[v$0] =
+>   filter y [#c y > #b v$0] : {c:int, d:int} list
 >     ys : {c:int, d:int} list
 > |_} : string
 
@@ -1383,11 +1387,15 @@ Sys.planEx "-1";
 > val it =
 >   {_|
 > val it =
->   filter c [#nonEmpty Relational (r$0[c])] : {id:int, n:int} list
+>   filter c [let
+>         val v$0 = c
+>       in
+>         #nonEmpty Relational (r$0[v$0])
+>       end] : {id:int, n:int} list
 >     custs : {id:int, n:int} list
 >
-> r$0[c] =
->   filter r [#cust r = #id c
+> r$0[v$0] =
+>   filter r [#cust r = #id v$0
 >       andalso #div Int (10, #qty r) > 1] : {cust:int, qty:int} list
 >     orders : {cust:int, qty:int} list
 > |_} : string
@@ -1400,12 +1408,16 @@ Sys.planEx "-1";
 > val it =
 >   {_|
 > val it =
->   filter c [#nonEmpty Relational (r$0[c])] : {id:int, n:int} list
+>   filter c [let
+>         val v$0 = c
+>       in
+>         #nonEmpty Relational (r$0[v$0])
+>       end] : {id:int, n:int} list
 >     custs : {id:int, n:int} list
 >
-> r$0[c] =
+> r$0[v$0] =
 >   project r [#div Int (100, #qty r)] : int list
->     filter r [#cust r = #id c] : {cust:int, qty:int} list
+>     filter r [#cust r = #id v$0] : {cust:int, qty:int} list
 >       orders : {cust:int, qty:int} list
 > |_} : string
 (* Nor if a join in it has a condition that might raise: decorrelated,
@@ -1418,13 +1430,17 @@ Sys.planEx "-1";
 > val it =
 >   {_|
 > val it =
->   filter c [#nonEmpty Relational (r$0[c])] : {id:int, n:int} list
+>   filter c [let
+>         val v$0 = c
+>       in
+>         #nonEmpty Relational (r$0[v$0])
+>       end] : {id:int, n:int} list
 >     custs : {id:int, n:int} list
 >
-> r$0[c] =
+> r$0[v$0] =
 >   project r [{r = #1 r, t = #2 r}] : t$0
 >     join r t [#div Int (10, #qty r) = t] : t$1
->       filter r [#cust r = #id c] : {cust:int, qty:int} list
+>       filter r [#cust r = #id v$0] : {cust:int, qty:int} list
 >         orders : {cust:int, qty:int} list
 >       [10] : int list
 >

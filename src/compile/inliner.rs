@@ -853,6 +853,12 @@ impl Expr {
                             Use::Dead => {
                                 handled = true;
                             }
+                            // A nested tree reads the row through the name the
+                            // translator's `let` gives it, `r$0[v$0]`, and
+                            // morel-java keeps that `let`.
+                            Use::Atomic | Use::OnceSafe
+                                if is_row_name(&name, &vb.expr)
+                                    && read_by_tree(e, &name) => {}
                             Use::Atomic | Use::OnceSafe => {
                                 body_env = body_env.child_expr(
                                     name.as_str(),
@@ -1229,5 +1235,37 @@ impl Env {
                 exprs,
             }),
         }
+    }
+}
+
+/// Returns whether a binding is the one the translator wraps around a
+/// condition that a nested tree reads: a name it generated, `v$0`, for
+/// the row.
+fn is_row_name(name: &str, e: &Expr) -> bool {
+    name.starts_with("v$") && matches!(e, Expr::Identifier(..))
+}
+
+/// Returns whether a relational tree inside `e` reads `name`.
+fn read_by_tree(e: &Expr, name: &str) -> bool {
+    let walk = |e: &Expr| read_by_tree(e, name);
+    match e {
+        Expr::Rel(..) => free_names_in(e).contains(name),
+        Expr::Aggregate(_, a, b, _) | Expr::Apply(_, a, b, _) => {
+            walk(a) || walk(b)
+        }
+        Expr::Case(_, e, matches, _) => {
+            walk(e) || matches.iter().any(|m| walk(&m.expr))
+        }
+        Expr::Fn(_, matches, _) => matches.iter().any(|m| walk(&m.expr)),
+        Expr::Let(_, decls, e) => {
+            decls.iter().any(|d| match d {
+                Decl::NonRecVal(b) => walk(&b.expr),
+                Decl::RecVal(binds) => binds.iter().any(|b| walk(&b.expr)),
+                _ => false,
+            }) || walk(e)
+        }
+        Expr::List(_, es) | Expr::Tuple(_, es) => es.iter().any(walk),
+        Expr::Raise(_, e, _) => walk(e),
+        _ => false,
     }
 }
