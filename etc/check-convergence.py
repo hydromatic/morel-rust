@@ -126,18 +126,13 @@ ACCEPTED = {
         "prints the tree.",
     ),
     "such-that.smli": (
-        467,
-        "a range over tuples is enumerated value by value, so a "
-        "union that holds one is scanned as the concatenation of "
-        "its branches where morel-java merges them into one range.",
-    ),
-    "use.sml.out": (
-        2,
-        "a type-conflict message names its two types in the other "
-        "order: `conflict: string vs int` where morel-java writes "
-        "`int vs string`. It says the same thing about the same two "
-        "types, and neither order is a rule either project chose -- "
-        "each falls out of its own unifier's queue.",
+        318,
+        "`Sys.planEx` differs from morel-java's in the plans "
+        "themselves: a condition that refers to the row is not "
+        "wrapped in `let val v$0 = r`, `elem` of a collection becomes "
+        "`group` and `sort` where morel-java filters an extent, and "
+        "some intermediate collections are lists where morel-java's "
+        "are bags.",
     ),
 }
 

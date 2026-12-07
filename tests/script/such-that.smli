@@ -110,6 +110,12 @@ from t where t = (true, 1) orelse t >= (false, 3) andalso t <= (false, 5);
 > true  1
 >
 > val it : (bool * int) list
+Sys.planEx "3";
+> val it =
+>   {_|
+> val it =
+>   #toList Range (#discreteSetOf Range ([POINT (true, 1), CLOSED ((false, 3),
+>   (false, 5))]))|_} : string
 
 (*) Ranges over int * bool * int * bool (4-tuple): a single closed range.
 from t where t >= (1, false, 2, true) andalso t <= (1, false, 4, false);
@@ -121,6 +127,10 @@ from t where t >= (1, false, 2, true) andalso t <= (1, false, 4, false);
 > 1 false 4 false
 >
 > val it : (int * bool * int * bool) list
+Sys.planEx "3";
+> val it =
+>   "val it = #flatten Range ([CLOSED ((1, false, 2, true), (1, false, 4, false))])"
+>   : string
 
 from i
 where i > 0 andalso i < 10

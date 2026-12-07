@@ -769,6 +769,19 @@ fn doc_bounded(e: &Expr, left: u8, right: u8) -> Doc {
             }
             lindig::group(lindig::hcat(inner))
         }
+        // A list does not break between its elements, as morel-java's
+        // does not; an element may break within itself.
+        Expr::List(_, elems) => {
+            let mut inner = vec![lindig::text("[")];
+            for (i, e) in elems.iter().enumerate() {
+                if i > 0 {
+                    inner.push(lindig::text(", "));
+                }
+                inner.push(doc(e));
+            }
+            inner.push(lindig::text("]"));
+            lindig::hcat(inner)
+        }
         Expr::Aggregate(_, a0, a1, _) => {
             lindig::hcat(vec![doc(a0), lindig::text(" over "), doc(a1)])
         }

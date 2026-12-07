@@ -918,8 +918,9 @@ fn create_tuple_range_generator(
     };
     // Collect lo and hi tuples from the constraints. Look for
     // `t >= lit_tuple` (or `t > …`), `t <= lit_tuple` (or `t < …`).
-    let mut lo: Option<(Vec<Val>, bool)> = None; // (vals, strict)
-    let mut hi: Option<(Vec<Val>, bool)> = None;
+    // (literal, its values, strict)
+    let mut lo: Option<(Expr, Vec<Val>, bool)> = None;
+    let mut hi: Option<(Expr, Vec<Val>, bool)> = None;
     let mut bound_constraints: Vec<Expr> = Vec::new();
     for c in constraints {
         let Some((lhs, rhs, op)) = call2_args_op(c, &[BuiltInFunction::GEq])
@@ -995,8 +996,8 @@ fn create_tuple_range_generator(
             }
             (BuiltInFunction::IntEq | BuiltInFunction::GEq, _) => {
                 // pat = lit ⇒ both bounds are lit.
-                lo = Some((vals.clone(), false));
-                hi = Some((vals.clone(), false));
+                lo = Some((lit_side.clone(), vals.clone(), false));
+                hi = Some((lit_side.clone(), vals.clone(), false));
                 bound_constraints.push(c.clone());
                 continue;
             }
@@ -1015,16 +1016,16 @@ fn create_tuple_range_generator(
             _ => continue,
         };
         if is_lo {
-            lo = Some((vals, strict));
+            lo = Some((lit_side.clone(), vals, strict));
         } else {
-            hi = Some((vals, strict));
+            hi = Some((lit_side.clone(), vals, strict));
         }
         bound_constraints.push(c.clone());
     }
-    let Some((lo_vals, lo_strict)) = lo else {
+    let Some((lo_exp, lo_vals, lo_strict)) = lo else {
         return false;
     };
-    let Some((hi_vals, hi_strict)) = hi else {
+    let Some((hi_exp, hi_vals, hi_strict)) = hi else {
         return false;
     };
     if lo_vals.len() != component_types.len()
@@ -1032,49 +1033,41 @@ fn create_tuple_range_generator(
     {
         return false;
     }
-    // Bump strict bounds to inclusive by stepping the int-most
-    // component (we only know how to step ints). For now reject
-    // strict bounds on non-int trailing component.
-    let lo_inclusive = if lo_strict {
-        match step_tuple(&lo_vals, &component_types, true) {
-            Some(v) => v,
-            None => return false,
-        }
-    } else {
-        lo_vals
-    };
-    let hi_inclusive = if hi_strict {
-        match step_tuple(&hi_vals, &component_types, false) {
-            Some(v) => v,
-            None => return false,
-        }
-    } else {
-        hi_vals
-    };
-
-    let Some(values) =
-        enumerate_tuple_range(&lo_inclusive, &hi_inclusive, &component_types)
-    else {
+    // The range is stepped through at run time; decline one that would
+    // not end, such as a range of `bool * int` from `(false, 3)` to
+    // `(true, 1)`, which would need every `int` after 3.
+    if enumerate_tuple_range(&lo_vals, &hi_vals, &component_types).is_none() {
         return false;
-    };
+    }
 
-    // Build a list literal of the enumerated tuples.
+    // `Range.flatten [CLOSED (lo, hi)]`, or `POINT v` for an equality;
+    // the strictness of the bounds names the constructor, as in
+    // `int_range_collection`.
     let elem_t: Rc<Type> = Rc::new(pat_type.clone());
-    let list_t = Rc::new(Type::List(elem_t.clone()));
-    let items: Vec<Expr> = values
-        .into_iter()
-        .map(|tv| {
-            Expr::Tuple(
-                elem_t.clone(),
-                tv.into_iter()
-                    .zip(component_types.iter())
-                    .map(|(v, t)| Expr::Literal(Rc::new(t.clone()), v))
-                    .collect(),
+    let ctor =
+        if !lo_strict && !hi_strict && compare_tuple(&lo_vals, &hi_vals) == 0 {
+            point_ctor(&lo_exp)
+        } else {
+            let f = match (lo_strict, hi_strict) {
+                (false, false) => BuiltInFunction::RangeClosed,
+                (false, true) => BuiltInFunction::RangeClosedOpen,
+                (true, false) => BuiltInFunction::RangeOpenClosed,
+                (true, true) => BuiltInFunction::RangeOpen,
+            };
+            let range_t = range_type(&elem_t);
+            let pair_t =
+                Rc::new(Type::Tuple(vec![elem_t.clone(), elem_t.clone()]));
+            Expr::Apply(
+                range_t.clone(),
+                Box::new(Expr::Literal(
+                    Rc::new(Type::Fn(pair_t.clone(), range_t)),
+                    Val::Fn(f),
+                )),
+                Box::new(Expr::Tuple(pair_t, vec![lo_exp, hi_exp])),
+                Span::new(""),
             )
-        })
-        .collect();
-    let exp = Expr::List(list_t, items);
-    let _ = ordered;
+        };
+    let exp = range_scan_exp(&elem_t, vec![ctor], ordered);
 
     let generator = Generator::new(
         pat.clone(),
@@ -1087,29 +1080,6 @@ fn create_tuple_range_generator(
     );
     cache.add(pat_name.to_string(), generator);
     true
-}
-
-/// Steps a tuple value by ±1 at its trailing int component
-/// (for converting strict bounds to inclusive). Returns `None`
-/// if the trailing component isn't int.
-fn step_tuple(
-    vals: &[Val],
-    types: &[Type],
-    increase: bool,
-) -> Option<Vec<Val>> {
-    if vals.is_empty() {
-        return None;
-    }
-    let last_t = types.last()?;
-    if !matches!(last_t, Type::Primitive(PrimitiveType::Int)) {
-        return None;
-    }
-    let Val::Int(n) = vals.last()? else {
-        return None;
-    };
-    let mut out = vals.to_vec();
-    *out.last_mut().unwrap() = Val::Int(if increase { n + 1 } else { n - 1 });
-    Some(out)
 }
 
 /// Lex-enumerates the tuples `[lo, …, hi]` (inclusive). Returns
