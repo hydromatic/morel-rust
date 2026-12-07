@@ -54,7 +54,7 @@
 
 use crate::compile::core::{
     Decl, Expr, Match, ORDINAL, Pat, PatField, Rel, id_name, is_char_extent,
-    needs_brackets_as_function, written_infix,
+    local_datatype, needs_brackets_as_function, written_infix,
 };
 use crate::compile::free_finder::free_names_in;
 use crate::compile::lindig::{self, Doc};
@@ -589,6 +589,16 @@ fn doc_bounded(e: &Expr, left: u8, right: u8) -> Doc {
         // themselves. `let` heads the thing it introduces, and does not
         // trail an `=`.
         Expr::Let(_, decls, body) => {
+            // A `let` that declares a datatype is written as morel-java
+            // writes its `local`: `local datatype tree in … end`, with
+            // the body where it would be on its own.
+            if let Some(head) = local_datatype(decls) {
+                return lindig::hcat(vec![
+                    lindig::text(&head),
+                    doc(body),
+                    lindig::text(" end"),
+                ]);
+            }
             let mut head = vec![lindig::text("let")];
             for (i, decl) in decls.iter().enumerate() {
                 if i > 0 {

@@ -373,16 +373,17 @@ impl Expr {
             Expr::From(_, steps) => beside(text("from"), steps_doc(steps)),
             Expr::Identifier(_, name) => text(&id_text(name)),
             Expr::Let(_, decls, body) => {
-                let decls_str = decls
-                    .iter()
-                    .map(|d| format!("{}", d))
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                hcat(vec![
-                    text(&format!("let {} in ", decls_str)),
-                    body.to_doc(),
-                    text(" end"),
-                ])
+                // A `let` that declares a datatype is written as
+                // morel-java writes its `local`.
+                let head = local_datatype(decls).unwrap_or_else(|| {
+                    let decls_str = decls
+                        .iter()
+                        .map(|d| format!("{}", d))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    format!("let {} in ", decls_str)
+                });
+                hcat(vec![text(&head), body.to_doc(), text(" end")])
             }
             Expr::List(_, elems) => {
                 if is_char_extent(elems) {
@@ -535,6 +536,16 @@ fn value_name(value: &Val) -> Option<String> {
     let address = value_address(value)?;
     NAMED_VALUES
         .with(|cell| cell.borrow().get(&address).map(|(_, name)| name.clone()))
+}
+
+/// If a `let` declares datatypes and nothing else, returns how a plan
+/// introduces its body, as morel-java's does: `local datatype tree in `.
+pub(crate) fn local_datatype(decls: &[Decl]) -> Option<String> {
+    let [Decl::Datatype(binds)] = decls else {
+        return None;
+    };
+    let names: Vec<&str> = binds.iter().map(|b| b.name.as_str()).collect();
+    Some(format!("local datatype {} in ", names.join(" and ")))
 }
 
 /// Returns whether a list literal holds every `char`, in order: the
@@ -2518,12 +2529,10 @@ impl Display for Pat {
             Pat::Cons(_, head, tail) => write!(f, "{} :: {}", head, tail),
             Pat::Constructor(_, name, None) => write!(f, "{}", name),
             Pat::Constructor(_, name, Some(pat)) => {
-                // Wrap the constructor argument in parens to match
-                // morel-java's unparser (e.g. `SOME(s)`, `INL(x)`).
-                match pat.as_ref() {
-                    Pat::Tuple(_, _) => write!(f, "{} {}", name, pat),
-                    _ => write!(f, "{}({})", name, pat),
-                }
+                // Wrap the constructor argument in parens, as
+                // morel-java's unparser does, even a tuple:
+                // `SOME(s)`, `NODE((t, i, s))`.
+                write!(f, "{}({})", name, pat)
             }
             Pat::Identifier(_, name) => write!(f, "{}", id_text(name)),
             Pat::List(_, pats) => {

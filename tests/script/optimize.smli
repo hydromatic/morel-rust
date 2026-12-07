@@ -483,6 +483,15 @@ in
   case v of EMPTY => "empty" | NODE (t, i, s) => s
 end;
 > val it = "b" : string
+Sys.planEx "~1";
+> val it =
+>   {_|
+> val it =
+>   local datatype tree in let
+>     val v = NODE (NODE (EMPTY, 1, "a"), 2, "b")
+>   in
+>     case v of EMPTY => "empty" | NODE((t, i, s)) => s
+>   end end|_} : string
 
 (* --- Cross-compile-unit inlining (issue #223) ------------------- *)
 
