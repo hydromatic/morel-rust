@@ -25,6 +25,12 @@ Sys.set ("printLength", 64);
 Sys.set ("stringDepth", NONE);
 > val it = () : unit
 
+(*) Enable functions in the 'Test' structure.
+Sys.set ("excludeStructures", "");
+> val it = () : unit
+Sys.clearEnv ();
+> val it = () : unit
+
 (* -------------------------------------------------------------------
  * Example based on "A Second Look at Overloading" by Martin Odersky,
  * Philip Wadler, Martin Wehr (1995).
@@ -54,12 +60,8 @@ val inst third = fn (x, y, z) => z;
 val demo = fn r => (second r, first r);
 > val demo = fn : (second : 'a -> 'b, first : 'a -> 'c) => 'a -> 'b * 'c
 
-set("mode", "validate");
-> val it = () : unit
 (* Applying 'demo' resolves the constraints at each call site (the instances
  * are supplied as dictionaries) and evaluates. *)
-(* Validated, not evaluated: morel-rust does not yet dispatch an
- * overloaded name to an instance at run time. *)
 demo (3,"four",5);
 > val it = ("four",3) : string * int
 demo (3,"four");
@@ -69,8 +71,6 @@ demo (3,"four");
  * expression. *)
 (demo (3,"four",5), demo (3,"four"));
 > val it = (("four",3),("four",3)) : (string * int) * (string * int)
-set("mode", "evaluate");
-> val it = () : unit
 
 (* The same, but defining and using 'demo' within a single 'let' (the exact
  * example from "A Second Look at Overloading"); this combines
@@ -115,7 +115,7 @@ let
 in
   foo "x"
 end;
-> stdIn:1.1-6.4 Error: Cannot deduce type: conflict: string vs int
+> stdIn:1.1-6.4 Error: Cannot deduce type: no instance of 'foo' matches argument type 'string'
 >   raised at: stdIn:1.1-6.4
 
 (* -------------------------------------------------------------------
@@ -131,8 +131,6 @@ val useInc = fn r => inc r;
 > val useInc = fn : {inc : 'a -> 'b} => 'a -> 'b
 
 (*) Alias of a qualified value; dictionaries are supplied at its use sites.
-set("mode", "validate");
-> val it = () : unit
 val aliasInc = useInc;
 > val aliasInc = fn : {inc : 'a -> 'b} => 'a -> 'b
 aliasInc 7;
@@ -146,8 +144,6 @@ val etaInc = fn x => useInc x;
 > val etaInc = fn : {inc : 'a -> 'b} => 'a -> 'b
 etaInc 100;
 > val it = 101 : int
-set("mode", "evaluate");
-> val it = () : unit
 
 (* -------------------------------------------------------------------
  * Two overloads, bool -> bool and int -> int. We call with bool argument,

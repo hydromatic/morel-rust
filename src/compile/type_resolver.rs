@@ -116,6 +116,16 @@ pub struct Resolved {
     pub errors: Vec<(String, Span)>,
 }
 
+/// A dictionary that a use of a value with a qualified type passes: the
+/// predicate's name, the type of the instance it needs, and the instance
+/// chosen, or `None` to forward an enclosing value's dictionary.
+pub type Dictionary = (String, Rc<Type>, Option<String>);
+
+/// A predicate's constraint re-created at a use of a value with a
+/// qualified type: the predicate's name, its variable, and its candidate
+/// types.
+type PredicateUse = (String, Var, Vec<Term>);
+
 /// Maps AST nodes to their resolved types.
 #[derive(Clone, Debug)]
 pub struct TypeMap {
@@ -222,6 +232,13 @@ pub struct TypeMap {
     /// its pattern's node id: the overload's name and the instance's
     /// position among the overload's instances, `f$inst0`, `f$inst1`.
     pub inst_names: HashMap<i32, String>,
+    /// The dictionaries to pass at each use of a value with a qualified
+    /// type, keyed by the use's node id: for each of the value's
+    /// predicates, in order, its name, the type of the instance it needs,
+    /// and the instance that the use's type chose, or `None` if the use
+    /// is inside another qualified value and forwards that value's
+    /// dictionary.
+    pub qualified_uses: HashMap<i32, Vec<Dictionary>>,
     /// Overload constraints that were still unresolved when unification
     /// finished: `(name, type term, candidate instance terms)`. They become
     /// the predicates of a qualified type; see
@@ -267,6 +284,7 @@ impl TypeMap {
             claiming_records: HashMap::new(),
             overload_choices: HashMap::new(),
             inst_names: HashMap::new(),
+            qualified_uses: HashMap::new(),
             predicate_terms: Vec::new(),
             var_alias_map: HashMap::new(),
             element_alias_map: HashMap::new(),
@@ -1340,6 +1358,11 @@ pub struct TypeResolver {
     /// [`TypeMap::inst_names`].
     inst_names: HashMap<i32, String>,
 
+    /// Each use of a value with a qualified type: its node id, and for
+    /// each predicate the constraint its instantiation re-created: the
+    /// predicate's name, its variable, and its candidate types.
+    qualified_uses: Vec<(i32, Vec<PredicateUse>)>,
+
     /// The names that an `over` declaration outside any `let` declared,
     /// whose earlier instances the session forgets.
     pub over_decls: Vec<String>,
@@ -2047,6 +2070,7 @@ impl TypeResolver {
             overload_constraints: Vec::new(),
             overload_uses: Vec::new(),
             inst_names: HashMap::new(),
+            qualified_uses: Vec::new(),
             over_decls: Vec::new(),
             seed_types: HashMap::new(),
         }
@@ -2086,23 +2110,38 @@ impl TypeResolver {
     ) -> HashMap<i32, String> {
         let mut choices = HashMap::new();
         for (id, name, v, candidates) in &self.overload_uses {
-            let used = substitution.resolve_term(&Term::Variable(*v));
-            let matching: Vec<usize> = candidates
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| {
-                    let c = substitution.resolve_term(c);
-                    self.unifier
-                        .unify(&[(c, used.clone())], &NullTracer, &[])
-                        .is_ok()
-                })
-                .map(|(i, _)| i)
-                .collect();
-            if let [i] = matching.as_slice() {
+            if let Some(i) = self.choose_instance(substitution, *v, candidates)
+            {
                 choices.insert(*id, format!("{}$inst{}", name, i));
             }
         }
         choices
+    }
+
+    /// Returns the position of the one candidate whose type unifies with
+    /// the type of `v`, or `None` if none does or more than one does.
+    fn choose_instance(
+        &self,
+        substitution: &Substitution,
+        v: Var,
+        candidates: &[Term],
+    ) -> Option<usize> {
+        let used = substitution.resolve_term(&Term::Variable(v));
+        let matching: Vec<usize> = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                let c = substitution.resolve_term(c);
+                self.unifier
+                    .unify(&[(c, used.clone())], &NullTracer, &[])
+                    .is_ok()
+            })
+            .map(|(i, _)| i)
+            .collect();
+        match matching.as_slice() {
+            [i] => Some(*i),
+            _ => None,
+        }
     }
 
     /// Formats a record/tuple type name for error messages.
@@ -2206,6 +2245,7 @@ impl TypeResolver {
         self.overload_constraints.clear();
         self.overload_uses.clear();
         self.inst_names.clear();
+        self.qualified_uses.clear();
         self.over_decls.clear();
         self.seed_types.clear();
         self.preferred_vars.clear();
@@ -2329,6 +2369,23 @@ impl TypeResolver {
         type_map.claiming_records = self.claiming_records.clone();
         type_map.inst_names = self.inst_names.clone();
         type_map.overload_choices = self.overload_choices(&substitution);
+        for (id, predicates) in &self.qualified_uses {
+            let dicts = predicates
+                .iter()
+                .map(|(name, v, candidates)| {
+                    let t = Rc::new(
+                        type_map
+                            .var_to_type(v)
+                            .unwrap_or(Type::Variable(TypeVariable::new(0))),
+                    );
+                    let inst = self
+                        .choose_instance(&substitution, *v, candidates)
+                        .map(|i| format!("{}$inst{}", name, i));
+                    (name.clone(), t, inst)
+                })
+                .collect();
+            type_map.qualified_uses.insert(*id, dicts);
+        }
 
         // A record whose modifiers were never desugared, because the
         // fields of its base never became known. morel-java's
@@ -2637,10 +2694,14 @@ impl TypeResolver {
         match &pat.kind {
             PatKind::Identifier(name) => {
                 if let Some(id) = pat.id {
+                    // A value with a qualified type keeps its
+                    // predicates, so that each later use re-creates them.
                     if let Some(resolved_type) = if alias.is_some() {
                         type_map.get_type(id)
                     } else {
-                        type_map.get_type_with_alias(id)
+                        type_map
+                            .get_qualified_type(id)
+                            .or_else(|| type_map.get_type_with_alias(id))
                     } {
                         let resolved_type = if let Some(alias_name) = alias {
                             // The alias body as written, not the deduced
@@ -4002,6 +4063,7 @@ impl TypeResolver {
                     return Ok(expr2);
                 }
                 let terms_before = self.terms.len();
+                let constraints_before = self.overload_constraints.len();
                 let lookup_result =
                     if let Some(bare_name) = name.strip_prefix("op ") {
                         // Try "op <name>" first, then fall back to bare name
@@ -4063,6 +4125,24 @@ impl TypeResolver {
                 let out = self.reg_expr(&expr.kind, &expr.span, expr.id, v);
                 if shadows && let Some(id) = out.id {
                     self.shadowing_ids.insert(id);
+                }
+                // A value with a qualified type re-created its
+                // predicates' constraints as it was instantiated; the
+                // instances they choose are the dictionaries this use
+                // passes.
+                let predicates: Vec<(String, Var, Vec<Term>)> = self
+                    .overload_constraints[constraints_before..]
+                    .iter()
+                    .filter_map(|c| {
+                        c.name
+                            .as_ref()
+                            .map(|n| (n.clone(), c.var, c.candidates.clone()))
+                    })
+                    .collect();
+                if !predicates.is_empty()
+                    && let Some(id) = out.id
+                {
+                    self.qualified_uses.push((id, predicates));
                 }
                 out
             }

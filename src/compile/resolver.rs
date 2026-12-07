@@ -527,6 +527,17 @@ pub struct Resolver<'a> {
     /// being resolved has bound, so that grounding a query in its
     /// body can inline a predicate the query calls.
     fn_env: RefCell<expander::FnEnv>,
+    /// The dictionary parameters in scope while the value of a binding
+    /// with a qualified type is resolved: for each overloaded name the
+    /// binding's predicates name, the parameter that carries the
+    /// instance, and its type. A use of the name at an abstract type
+    /// refers to the parameter, as in morel-java's `Resolver`.
+    dictionary_params: RefCell<HashMap<String, (String, Rc<Type>)>>,
+    /// How many `let`s the declaration being resolved is in. A value
+    /// with a qualified type declared in a `let` is not given dictionary
+    /// parameters: the type resolver generalizes it as a term, so its
+    /// uses do not re-create its predicates, and could not pass them.
+    let_depth: Cell<usize>,
     /// Collection kind (`Some(true)` = bag, `Some(false)` = list) of the
     /// input to the `compute`/`group`/`into` step currently being resolved.
     /// Used to dispatch an overloaded aggregate function (e.g.
@@ -685,6 +696,8 @@ impl<'a> Resolver<'a> {
             selector_receiver_span: RefCell::new(None),
             self_fns: RefCell::new(HashSet::new()),
             fn_env: RefCell::new(expander::FnEnv::new()),
+            dictionary_params: RefCell::new(HashMap::new()),
+            let_depth: Cell::new(0),
             aggregate_input_is_bag: Cell::new(None),
             temp_counter: Cell::new(0),
             query_depth: Cell::new(0),
@@ -2616,8 +2629,8 @@ impl<'a> Resolver<'a> {
                     _ => self.call2(t, BuiltInFunction::GGe, &span, a0, a1),
                 }
             }
-            // The guard tests, and the arm then looks up, the same thing:
-            // an `if let` guard needs a later toolchain than
+            // The guards below test, and each arm then looks up, the
+            // same thing: `if let` guards need a later toolchain than
             // `rust-version`.
             ExprKind::Identifier(_)
                 if self.overload_choice(expr.id).is_some() =>
@@ -2626,6 +2639,46 @@ impl<'a> Resolver<'a> {
                 // of its instances.
                 let inst = self.overload_choice(expr.id).unwrap();
                 CoreExpr::Identifier(t, inst.clone())
+            }
+            ExprKind::Identifier(name)
+                if self.dictionary_params.borrow().contains_key(name) =>
+            {
+                // A use of an overloaded name at an abstract type, inside
+                // a value with a qualified type: the instance is the
+                // dictionary the value was given.
+                let param = self.dictionary_params.borrow()[name].0.clone();
+                CoreExpr::Identifier(t, param)
+            }
+            ExprKind::Identifier(name)
+                if expr
+                    .id
+                    .and_then(|id| self.dictionary_args(id))
+                    .is_some() =>
+            {
+                let dicts =
+                    expr.id.and_then(|id| self.dictionary_args(id)).unwrap();
+                // A use of a value with a qualified type: it takes the
+                // instances of its predicates as arguments, one at a
+                // time, before its own.
+                let fn_t = dicts.iter().rev().fold(t.clone(), |acc, d| {
+                    Rc::new(Type::Fn(d.type_(), acc))
+                });
+                let mut e = CoreExpr::Identifier(fn_t.clone(), name.clone());
+                let mut e_t = fn_t;
+                for d in dicts {
+                    let Type::Fn(_, result_t) = e_t.as_ref() else {
+                        unreachable!("built as a function type")
+                    };
+                    let result_t = result_t.clone();
+                    e = CoreExpr::Apply(
+                        result_t.clone(),
+                        Box::new(e),
+                        Box::new(d),
+                        span.clone(),
+                    );
+                    e_t = result_t;
+                }
+                e
             }
             ExprKind::Identifier(name) => {
                 // Check if this identifier refers to a global built-in
@@ -2759,8 +2812,10 @@ impl<'a> Resolver<'a> {
                 // resolving the body, so postfix calls in the body can
                 // dispatch to them.
                 self.register_self_fns(decls);
+                self.let_depth.set(self.let_depth.get() + 1);
                 let resolved_decls: Vec<_> =
                     decls.iter().map(|d| self.resolve_decl(d)).collect();
+                self.let_depth.set(self.let_depth.get() - 1);
                 // The functions this `let` binds are in scope for its
                 // body, and grounding a query there may need to
                 // inline one: `where p x` says nothing about `x`
@@ -4383,6 +4438,61 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// Resolves the value of a binding with a qualified type, wrapped in a
+    /// function of one dictionary per predicate, the first outermost:
+    /// `fn inc$dict => fn r => inc$dict r`. Inside, a use of a
+    /// predicate's name at an abstract type refers to its dictionary.
+    fn resolve_with_dictionaries(
+        &self,
+        predicates: &[types::Predicate],
+        expr: &Expr,
+        span: &Span,
+    ) -> CoreExpr {
+        let params: Vec<(String, Rc<Type>)> = predicates
+            .iter()
+            .map(|p| (format!("{}$dict", p.name), p.type_.clone()))
+            .collect();
+        let saved = self.dictionary_params.borrow().clone();
+        for (p, param) in predicates.iter().zip(&params) {
+            self.dictionary_params
+                .borrow_mut()
+                .insert(p.name.clone(), param.clone());
+        }
+        let mut e = self.resolve_expr(expr);
+        *self.dictionary_params.borrow_mut() = saved;
+        for (name, t) in params.into_iter().rev() {
+            let fn_t = Rc::new(Type::Fn(t.clone(), e.type_()));
+            e = CoreExpr::Fn(
+                fn_t,
+                vec![CoreMatch {
+                    pat: CorePat::Identifier(t, name),
+                    expr: e,
+                }],
+                span.clone(),
+            );
+        }
+        e
+    }
+
+    /// Returns the dictionaries to pass at a use of a value with a
+    /// qualified type, as morel-java's `dictionaryArgsForUse` does: for
+    /// each predicate, the instance the use's type chose, or, inside
+    /// another qualified value, that value's dictionary. Returns `None`
+    /// if the node is not such a use, or a dictionary is not to be had.
+    fn dictionary_args(&self, id: i32) -> Option<Vec<CoreExpr>> {
+        let uses = self.type_map.qualified_uses.get(&id)?;
+        uses.iter()
+            .map(|(name, t, inst)| match inst {
+                Some(inst) => {
+                    Some(CoreExpr::Identifier(t.clone(), inst.clone()))
+                }
+                None => self.dictionary_params.borrow().get(name).map(
+                    |(param, t)| CoreExpr::Identifier(t.clone(), param.clone()),
+                ),
+            })
+            .collect()
+    }
+
     /// Resolves a value declaration, mirroring the Java resolveValDecl method.
     fn resolve_val_decl(
         &self,
@@ -4412,11 +4522,30 @@ impl<'a> Resolver<'a> {
             {
                 core_pat = core_pat.with_type(Rc::new(alias_type));
             }
-            let core_expr = self.resolve_expr(&val_bind.expr);
             let span = Some(Span::from_pest_span(
                 &val_bind.pat.span.union(&val_bind.expr.span).to_pest_span(),
                 self.base_line,
             ));
+            let core_expr = match core_pat.type_().as_ref() {
+                // A value with a qualified type takes a dictionary for
+                // each predicate, as morel-java's
+                // `toCoreWithDictionaries` makes it; a bare reference to
+                // another such value already does.
+                Type::Qualified(predicates, _)
+                    if self.let_depth.get() == 0
+                        && !matches!(
+                            val_bind.expr.kind,
+                            ExprKind::Identifier(_)
+                        ) =>
+                {
+                    self.resolve_with_dictionaries(
+                        predicates,
+                        &val_bind.expr,
+                        span.as_ref().expect("just built"),
+                    )
+                }
+                _ => self.resolve_expr(&val_bind.expr),
+            };
             // A binding at a checked type is where a value flows into a
             // claim, so the type's condition is checked here.
             let core_expr = self.with_checks(

@@ -1108,10 +1108,13 @@ impl<'a> Work<'a> {
                         };
                     }
                     1 => {
-                        // Single candidate remains — fire its action and
-                        // remove the constraint. The default action adds the
-                        // equation `arg = candidate`; an `Equiv` action adds
-                        // its own equation instead.
+                        // Single candidate remains — fire its action. The
+                        // default action adds the equation `arg =
+                        // candidate`; an `Equiv` action adds its own
+                        // equation instead. As in morel-java, the
+                        // constraint stays, so that if the argument's type
+                        // later rules the candidate out, the failure names
+                        // the overload rather than the two types that met.
                         let (left, right) =
                             match constraint.term_actions.right(0) {
                                 ConstraintAction::Noop => (
@@ -1122,9 +1125,7 @@ impl<'a> Work<'a> {
                                     (t1.clone(), t2.clone())
                                 }
                             };
-                        self.constraint_queue.remove(i);
                         self.add(left, right);
-                        continue; // Don't increment i
                     }
                     _ => {} // Multiple options still available
                 }
