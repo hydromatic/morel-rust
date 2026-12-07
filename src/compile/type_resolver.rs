@@ -213,6 +213,15 @@ pub struct TypeMap {
     /// the time `Resolver` sees the record its type says `{empno:int,
     /// ...}` and no longer says which type was claimed.
     pub claiming_records: HashMap<(usize, usize), String>,
+    /// The instance of a user overload that each use of its name calls,
+    /// keyed by the use's node id: the name the instance is bound
+    /// under, as [`TypeMap::inst_names`] gives it. A use whose argument
+    /// type is not known, so that no one instance matches, is absent.
+    pub overload_choices: HashMap<i32, String>,
+    /// The name each `val inst` binding is also bound under, keyed by
+    /// its pattern's node id: the overload's name and the instance's
+    /// position among the overload's instances, `f$inst0`, `f$inst1`.
+    pub inst_names: HashMap<i32, String>,
     /// Overload constraints that were still unresolved when unification
     /// finished: `(name, type term, candidate instance terms)`. They become
     /// the predicates of a qualified type; see
@@ -256,6 +265,8 @@ impl TypeMap {
             shadowing_ids: HashSet::new(),
             anon_check_base: HashMap::new(),
             claiming_records: HashMap::new(),
+            overload_choices: HashMap::new(),
+            inst_names: HashMap::new(),
             predicate_terms: Vec::new(),
             var_alias_map: HashMap::new(),
             element_alias_map: HashMap::new(),
@@ -1319,6 +1330,25 @@ pub struct TypeResolver {
 
     /// Constraints to pass to the unifier for overload resolution.
     overload_constraints: Vec<Constraint>,
+
+    /// Each use of a user overload's name: its node id, the name, its
+    /// variable, and the types of the instances in scope there, in
+    /// order.
+    overload_uses: Vec<(i32, String, Var, Vec<Term>)>,
+
+    /// The name each `val inst` binding is also bound under; see
+    /// [`TypeMap::inst_names`].
+    inst_names: HashMap<i32, String>,
+
+    /// The names that an `over` declaration outside any `let` declared,
+    /// whose earlier instances the session forgets.
+    pub over_decls: Vec<String>,
+
+    /// The type of each instance seeded from an earlier statement, keyed
+    /// by the variable that stands for it in [`TypeResolver::overloads`].
+    /// Each use instantiates the type afresh, so that one use's type
+    /// variables do not constrain another's.
+    seed_types: HashMap<Var, Type>,
 }
 
 impl Default for TypeResolver {
@@ -2015,7 +2045,64 @@ impl TypeResolver {
             new_overloads: HashMap::new(),
             seed_overloads: HashMap::new(),
             overload_constraints: Vec::new(),
+            overload_uses: Vec::new(),
+            inst_names: HashMap::new(),
+            over_decls: Vec::new(),
+            seed_types: HashMap::new(),
         }
+    }
+
+    /// Returns an overload's candidate types for one use: a polymorphic
+    /// instance seeded from an earlier statement is instantiated afresh,
+    /// with new variables for its type variables.
+    fn instantiate_candidates(&mut self, candidates: Vec<Term>) -> Vec<Term> {
+        candidates
+            .into_iter()
+            .map(|c| match &c {
+                Term::Variable(v)
+                    if self.seed_types.get(v).is_some_and(|t| {
+                        let mut ids = Vec::new();
+                        Self::collect_type_var_ids(t, &mut ids);
+                        !ids.is_empty()
+                    }) =>
+                {
+                    let t = self.seed_types[v].clone();
+                    let subst = self.fresh_subst(&t);
+                    let v2 = self.variable();
+                    self.type_term(&t, &subst, &v2);
+                    Term::Variable(v2)
+                }
+                _ => c,
+            })
+            .collect()
+    }
+
+    /// Chooses the instance that each use of a user overload calls: the
+    /// one instance whose type unifies with the type the use was given,
+    /// as morel-java's `Resolver.fnToCore` chooses by `canCallArgOf`.
+    fn overload_choices(
+        &self,
+        substitution: &Substitution,
+    ) -> HashMap<i32, String> {
+        let mut choices = HashMap::new();
+        for (id, name, v, candidates) in &self.overload_uses {
+            let used = substitution.resolve_term(&Term::Variable(*v));
+            let matching: Vec<usize> = candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| {
+                    let c = substitution.resolve_term(c);
+                    self.unifier
+                        .unify(&[(c, used.clone())], &NullTracer, &[])
+                        .is_ok()
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if let [i] = matching.as_slice() {
+                choices.insert(*id, format!("{}$inst{}", name, i));
+            }
+        }
+        choices
     }
 
     /// Formats a record/tuple type name for error messages.
@@ -2117,6 +2204,10 @@ impl TypeResolver {
         self.typed_values.borrow_mut().clear();
         self.node_var_map.clear();
         self.overload_constraints.clear();
+        self.overload_uses.clear();
+        self.inst_names.clear();
+        self.over_decls.clear();
+        self.seed_types.clear();
         self.preferred_vars.clear();
         // Each of these holds variables of the unifier that is about to
         // be replaced, which in the new one stand for other terms: an
@@ -2158,6 +2249,7 @@ impl TypeResolver {
         for (name, types) in seed {
             for t in types {
                 let v = self.type_to_term(&t);
+                self.seed_types.insert(v, t);
                 self.overloads
                     .entry(name.clone())
                     .or_default()
@@ -2235,6 +2327,8 @@ impl TypeResolver {
         type_map.shadowing_ids = self.shadowing_ids.clone();
         type_map.anon_check_base = self.anon_check_base.clone();
         type_map.claiming_records = self.claiming_records.clone();
+        type_map.inst_names = self.inst_names.clone();
+        type_map.overload_choices = self.overload_choices(&substitution);
 
         // A record whose modifiers were never desugared, because the
         // fields of its base never became known. morel-java's
@@ -2858,7 +2952,10 @@ impl TypeResolver {
                 // At this point we don't know the type; instances
                 // will be added by subsequent `val inst` decls.
                 // We bind to a fresh variable so the name is in
-                // scope for later decls.
+                // scope for later decls. The instances of an earlier
+                // overload of the same name are hidden.
+                self.overloads.insert(name.clone(), Vec::new());
+                self.over_decls.push(name.clone());
                 let v = self.variable();
                 term_map.push((name.clone(), Term::Variable(v)));
                 Ok(decl.clone())
@@ -3412,10 +3509,15 @@ impl TypeResolver {
             // operator's instance set.
             if inst {
                 if let PatKind::Identifier(name) = &val_bind2.pat.kind {
-                    self.overloads
-                        .entry(name.clone())
-                        .or_default()
-                        .push(Term::Variable(var));
+                    let instances =
+                        self.overloads.entry(name.clone()).or_default();
+                    if let Some(id) = val_bind2.pat.id {
+                        self.inst_names.insert(
+                            id,
+                            format!("{}$inst{}", name, instances.len()),
+                        );
+                    }
+                    instances.push(Term::Variable(var));
                     self.new_overloads
                         .entry(name.clone())
                         .or_default()
@@ -3874,22 +3976,30 @@ impl TypeResolver {
                 // If the name is overloaded, add a constraint
                 // that v must match one of the candidate types.
                 if let Some(candidates) = self.overloads.get(name).cloned() {
+                    let candidates = self.instantiate_candidates(candidates);
                     // Name the constraint if the overload is user-declared
                     // ('over'/'inst'), so that if it is never resolved it
                     // becomes a predicate of a qualified type, and so that a
                     // failure names the overload. A built-in overload (e.g.
                     // 'only') keeps the old behaviour.
-                    self.overload_constraints.push(
-                        if library::BuiltInFunction::is_built_in_overload(name)
-                        {
-                            Constraint::new(*v, candidates)
-                        } else {
-                            Constraint::named(*v, candidates, name)
-                        },
-                    );
-                    return Ok(
-                        self.reg_expr(&expr.kind, &expr.span, expr.id, v)
-                    );
+                    let built_in =
+                        library::BuiltInFunction::is_built_in_overload(name);
+                    let expr2 =
+                        self.reg_expr(&expr.kind, &expr.span, expr.id, v);
+                    if !built_in && let Some(id) = expr2.id {
+                        self.overload_uses.push((
+                            id,
+                            name.clone(),
+                            *v,
+                            candidates.clone(),
+                        ));
+                    }
+                    self.overload_constraints.push(if built_in {
+                        Constraint::new(*v, candidates)
+                    } else {
+                        Constraint::named(*v, candidates, name)
+                    });
+                    return Ok(expr2);
                 }
                 let terms_before = self.terms.len();
                 let lookup_result =
@@ -3996,6 +4106,7 @@ impl TypeResolver {
                 // declarations don't leak to outer scope.
                 let saved_overloads = self.overloads.clone();
                 let saved_new_overloads = self.new_overloads.clone();
+                let saved_over_decls = self.over_decls.len();
                 // Each successive decl must see the bindings of the
                 // previous decls. We track the accumulated bindings
                 // in `term_map` and rebuild a running env that starts
@@ -4034,6 +4145,7 @@ impl TypeResolver {
                 // Restore overload state.
                 self.overloads = saved_overloads;
                 self.new_overloads = saved_new_overloads;
+                self.over_decls.truncate(saved_over_decls);
                 let x = ExprKind::Let(decl_list2, Box::new(expr2));
                 self.reg_expr(&x, &expr.span, expr.id, v)
             }
@@ -6017,7 +6129,11 @@ impl TypeResolver {
             && name == "Relational"
             && !self.user_bindings.contains(name)
             && library::aggregate_overloads().contains_key(member.as_str())
-            && let Some(candidates) = self.overloads.get(member).cloned()
+            && let Some(candidates) = self
+                .overloads
+                .get(member)
+                .cloned()
+                .map(|c| self.instantiate_candidates(c))
         {
             // The selection is typed as usual, so that its parts have
             // types, but the function's type is the overload's.

@@ -43,6 +43,7 @@ use crate::compile::rel_printer;
 use crate::compile::rel_translator;
 use crate::compile::rel_validator;
 use crate::compile::span::Span;
+use crate::compile::type_env::Id;
 use crate::compile::type_resolver::{
     Resolved, TypeMap, Typed, ast_type_to_core_type,
     ast_type_to_core_type_with_vars,
@@ -2039,9 +2040,19 @@ impl<'a> Resolver<'a> {
                     .map(|tb| self.resolve_type_bind(tb, &decl.span))
                     .collect(),
             ),
-            DeclKind::Val(rec, _overload, val_binds) => {
+            DeclKind::Val(rec, inst, val_binds) => {
                 // Uses the new resolve_val_decl method.
                 let resolved_val_decl = self.resolve_val_decl(val_binds, *rec);
+                // An instance of an overload is also bound under a name
+                // of its own, which a call that chose it refers to.
+                let inst_name = match val_binds.as_slice() {
+                    [vb] if *inst => vb
+                        .pat
+                        .id
+                        .and_then(|id| self.type_map.inst_names.get(&id))
+                        .map(|n| Box::new(Id::new(n, 0))),
+                    _ => None,
+                };
 
                 // Use the expression's type for the val binding.
                 // For a query, the query builder computes the
@@ -2113,7 +2124,9 @@ impl<'a> Resolver<'a> {
                     )
                 } else if resolved_val_decl.pat_exps.len() == 1 {
                     let pe = &resolved_val_decl.pat_exps[0];
-                    CoreDecl::NonRecVal(Box::new(to_val_bind(pe)))
+                    let mut val_bind = to_val_bind(pe);
+                    val_bind.overload_pat = inst_name;
+                    CoreDecl::NonRecVal(Box::new(val_bind))
                 } else {
                     // Multiple non-recursive bindings - convert to RecVal.
                     CoreDecl::RecVal(
@@ -2603,6 +2616,17 @@ impl<'a> Resolver<'a> {
                     _ => self.call2(t, BuiltInFunction::GGe, &span, a0, a1),
                 }
             }
+            // The guard tests, and the arm then looks up, the same thing:
+            // an `if let` guard needs a later toolchain than
+            // `rust-version`.
+            ExprKind::Identifier(_)
+                if self.overload_choice(expr.id).is_some() =>
+            {
+                // A use of a user overload whose argument type chose one
+                // of its instances.
+                let inst = self.overload_choice(expr.id).unwrap();
+                CoreExpr::Identifier(t, inst.clone())
+            }
             ExprKind::Identifier(name) => {
                 // Check if this identifier refers to a global built-in
                 // function. Global constructors like DESC need to be
@@ -2757,8 +2781,10 @@ impl<'a> Resolver<'a> {
                 // morel-java's `Core.Let` enforces by holding a single
                 // declaration.
                 for d in resolved_decls.into_iter().rev() {
-                    result =
-                        CoreExpr::Let(t.clone(), vec![d], Box::new(result));
+                    for d in split_inst(d).into_iter().rev() {
+                        result =
+                            CoreExpr::Let(t.clone(), vec![d], Box::new(result));
+                    }
                 }
                 result
             }
@@ -4456,6 +4482,12 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// Returns the instance of a user overload that the argument's type
+    /// chose at the use whose id is `id`, if any.
+    fn overload_choice(&self, id: Option<i32>) -> Option<&String> {
+        id.and_then(|id| self.type_map.overload_choices.get(&id))
+    }
+
     /// Creates a let expression from a resolved value declaration.
     /// This is the main entry point for the Java toExp equivalent.
     pub fn val_decl_to_let_expr(
@@ -5120,5 +5152,39 @@ fn has_condition(t: &Type) -> bool {
         Type::Data(_, args) => args.iter().any(|t| has_condition(t)),
         Type::Fn(a, b) => has_condition(a) || has_condition(b),
         _ => false,
+    }
+}
+
+/// Splits a `val inst f = e` in a `let` into `val f$instN = e` and
+/// `val f = f$instN`, so that a call that chose the instance can refer
+/// to it by its own name, and `f` is as it was. Any other declaration
+/// is returned as it is.
+fn split_inst(decl: CoreDecl) -> Vec<CoreDecl> {
+    match decl {
+        CoreDecl::NonRecVal(vb) if vb.overload_pat.is_some() => {
+            let CorePat::Identifier(pat_t, _) = &vb.pat else {
+                return vec![CoreDecl::NonRecVal(vb)];
+            };
+            let inst = vb.overload_pat.as_ref().unwrap().name.clone();
+            let inst_bind = CoreValBind {
+                pat: CorePat::Identifier(pat_t.clone(), inst.clone()),
+                t: vb.t.clone(),
+                expr: vb.expr.clone(),
+                overload_pat: None,
+                span: vb.span.clone(),
+            };
+            let alias = CoreValBind {
+                pat: vb.pat.clone(),
+                t: vb.t.clone(),
+                expr: CoreExpr::Identifier(pat_t.clone(), inst),
+                overload_pat: None,
+                span: vb.span.clone(),
+            };
+            vec![
+                CoreDecl::NonRecVal(Box::new(inst_bind)),
+                CoreDecl::NonRecVal(Box::new(alias)),
+            ]
+        }
+        d => vec![d],
     }
 }

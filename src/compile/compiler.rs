@@ -323,7 +323,7 @@ impl<'a> Compiler<'a> {
         decl.for_each_binding(
             &mut |pat: &Pat,
                   expr: &Expr,
-                  _overload_pat: &Option<Box<Id>>,
+                  overload_pat: &Option<Box<Id>>,
                   span: &Option<Span>| {
                 let pat_code = self.compile_pat(&cx1, pat);
                 let mut expr_code_inner = self.compile_expr(&cx1, None, expr);
@@ -453,6 +453,7 @@ impl<'a> Compiler<'a> {
                 collected_actions.push(ValDeclAction {
                     code: expr_code.clone(),
                     pat: pat.clone(),
+                    inst_name: overload_pat.as_ref().map(|id| id.name.clone()),
                     span: span.clone(),
                     wrap: self.query
                         && is_top_level
@@ -2720,6 +2721,9 @@ trait Action {
 struct ValDeclAction {
     code: Arc<Code>,
     pat: Pat,
+    /// For an instance of an overload, the name it is also bound under,
+    /// which a call that chose it refers to. It is not printed.
+    inst_name: Option<String>,
     /// Source span of the val binding (pattern + expression). Used to
     /// report the location of a 'Bind' exception when the pattern fails
     /// to match the value at run time.
@@ -2789,6 +2793,14 @@ impl Action for ValDeclAction {
                         Binding::of_name_value(id.as_str(), &Some(v2.clone()));
                     r.emit_effect(Effect::AddBinding(binding));
                     r.emit_effect(Effect::EmitLine(line));
+                    if let Some(inst_name) = &self.inst_name {
+                        r.emit_effect(Effect::AddBinding(
+                            Binding::of_name_value(
+                                inst_name,
+                                &Some(v2.clone()),
+                            ),
+                        ));
+                    }
                 }
             }
         }

@@ -202,16 +202,12 @@ val inst o1a = fn b: bool => not b;
 
 o1a true;
 > val it = false : bool
-set("mode", "validate");
-> val it = () : unit
 o1a 1;
 > val it = 18 : int
 o1a "a string";
-> 0.0-0.0 Error: Cannot deduce type: no instance of 'o1a' matches argument type 'string'
->   raised at: 0.0-0.0
+> stdIn:1.1-1.15 Error: Cannot deduce type: no instance of 'o1a' matches argument type 'string'
+>   raised at: stdIn:1.1-1.15
 
-set("mode", "evaluate");
-> val it = () : unit
 (* As previous, but with an empty environment. The number of variables in the
  * environment can cause subtle differences in behavior, so we test it both
  * ways. *)
@@ -225,8 +221,6 @@ val inst o0 = fn NONE => [] | SOME x => [x];
 val inst o0 = fn list => List.null list;
 > val o0 = fn : 'a list -> bool
 
-set("mode", "validate");
-> val it = () : unit
 (o0 (SOME 1), o0 [2], o0 (SOME {i=3, b=true}));
 > val it = ([1],false,[{b=true,i=3}]) : int list * bool * {b:bool, i:int} list
 
@@ -249,8 +243,6 @@ fn arg =>
 > val it = fn : string -> int
 *)
 (*) begin port-only: morel-java gives a qualified type, {o3 : 'a -> 'b list} => 'a -> int
-set("mode", "evaluate");
-> val it = () : unit
 fn arg =>
   let
     over o3
@@ -261,8 +253,6 @@ fn arg =>
     List.length a_list
   end;
 > val it = fn : string -> int
-set("mode", "validate");
-> val it = () : unit
 (*) end port-only
 
 (* -------------------------------------------------------------------
@@ -364,8 +354,6 @@ unsort (MULTI_CONS (1, MULTI_CONS (2, MULTI_NIL)));
 unsort [4];
 > val it = MULTI_CONS (4,MULTI_NIL) : int multiset
 
-set("mode", "evaluate");
-> val it = () : unit
 (* -------------------------------------------------------------------
  * The 'scan' operator allows us to read lists and bags. *)
 

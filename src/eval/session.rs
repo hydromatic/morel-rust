@@ -278,6 +278,11 @@ impl Session {
         };
         let resolved = type_resolver.deduce_type(&env, node)?;
         let new_overloads = std::mem::take(&mut type_resolver.new_overloads);
+        // An `over` declares a new overload, which has none of the
+        // instances of an earlier overload of the same name.
+        for name in &type_resolver.over_decls {
+            self.overloads.remove(name);
+        }
 
         // Capture new overload instances: convert candidate Vars
         // to Types using the resolved type_map.
