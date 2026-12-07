@@ -1654,7 +1654,9 @@ impl MorelParser {
             [fun_match(matches)..] => {
                 let matches: Vec<_> = matches.collect();
                 let name = matches[0].name.clone();
-                let span = input_to_span(&input);
+                // The span ends where the last clause does, not where the
+                // next `and` begins.
+                let span = input_to_span(&input).trim_end();
                 FunBind {span, name, matches}
             }
         ))
@@ -1664,13 +1666,13 @@ impl MorelParser {
         Ok(match_nodes!(input.children();
             [identifier(i), atomic_pat_list(pats), type_(t), expr(expr)] => {
                 let name = i.to_string();
-                let span = input_to_span(&input);
+                let span = input_to_span(&input).trim_end();
                 let type_ = Some(Box::new(t));
                 FunMatch {span, name, pats, type_, expr}
             },
             [identifier(i), atomic_pat_list(pats), expr(expr)] => {
                 let name = i.to_string();
-                let span = input_to_span(&input);
+                let span = input_to_span(&input).trim_end();
                 FunMatch {span, name, pats, type_: None, expr}
             },
         ))
