@@ -34,7 +34,9 @@ use crate::compile::pat_coverage::check_coverage;
 use crate::compile::postfix::{PostfixKind, peel_type, postfix_dispatch};
 use crate::compile::record_modifiers::{self, Source};
 use crate::compile::replacer;
-use crate::compile::type_env::{BindType, SchemeTypeEnv, TypeEnv};
+use crate::compile::type_env::{
+    BindType, ConstructorTypeEnv, SchemeTypeEnv, TypeEnv,
+};
 use crate::compile::types;
 use crate::compile::types::{
     Checks, Label, displace, expand_alias, instantiate,
@@ -163,6 +165,11 @@ pub struct TypeMap {
     /// checker to determine whether a set of constructor patterns
     /// is exhaustive.
     pub datatype_constructors: HashMap<String, Vec<String>>,
+    /// Constructor sets for the datatypes that this statement declares
+    /// in a `let`. `datatype_constructors` holds them too, for this
+    /// statement; the session, which keeps `datatype_constructors` for
+    /// later statements, does not keep these, as they are out of scope.
+    pub local_datatype_constructors: HashMap<String, Vec<String>>,
     /// Constructor argument types. Maps constructor name → argument
     /// type. Used by the pretty printer to format record arguments
     /// with field names.
@@ -289,6 +296,7 @@ impl TypeMap {
             var_alias_map: HashMap::new(),
             element_alias_map: HashMap::new(),
             datatype_constructors: HashMap::new(),
+            local_datatype_constructors: HashMap::new(),
             constructor_arg_types: HashMap::new(),
         }
     }
@@ -1265,6 +1273,9 @@ pub struct TypeResolver {
     /// statements. Seeded by `Session::deduce_type_inner` so that
     /// the coverage checker can see them.
     pub prior_datatype_constructors: HashMap<String, Vec<String>>,
+    /// The constructors of each datatype that this statement declares,
+    /// at top level or in a `let`.
+    declared_datatype_constructors: HashMap<String, Vec<String>>,
     /// Constructor arg types from previous statements.
     pub prior_constructor_arg_types: HashMap<String, Type>,
 
@@ -2051,6 +2062,7 @@ impl TypeResolver {
             user_datatype_arities: HashMap::new(),
             datatype_bindings: Vec::new(),
             prior_datatype_constructors: HashMap::new(),
+            declared_datatype_constructors: HashMap::new(),
             prior_constructor_arg_types: HashMap::new(),
             match_coverage_enabled: true,
             preferred_vars: Vec::new(),
@@ -2602,6 +2614,24 @@ impl TypeResolver {
             self.prior_datatype_constructors.clone();
         type_map.constructor_arg_types =
             self.prior_constructor_arg_types.clone();
+        // A datatype declared in a `let`: one that this statement
+        // declares, but not at top level.
+        let top_level: Vec<&str> = match &decl.kind {
+            DeclKind::Datatype(binds) => {
+                binds.iter().map(|db| db.name.as_str()).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (name, cons) in &self.declared_datatype_constructors {
+            if !top_level.contains(&name.as_str()) {
+                type_map
+                    .local_datatype_constructors
+                    .insert(name.clone(), cons.clone());
+                type_map
+                    .datatype_constructors
+                    .insert(name.clone(), cons.clone());
+            }
+        }
         if let DeclKind::Datatype(datatype_binds) = &decl.kind {
             for db in datatype_binds {
                 let con_names: Vec<String> =
@@ -3513,6 +3543,15 @@ impl TypeResolver {
                 .insert(db.name.clone(), db.type_vars.len());
         }
 
+        // Record the constructors; those of a datatype declared in a `let`
+        // are known only from here.
+        for db in datatype_binds {
+            self.declared_datatype_constructors.insert(
+                db.name.clone(),
+                db.constructors.iter().map(|c| c.name.clone()).collect(),
+            );
+        }
+
         // Phase 2: For each datatype, process constructors and
         // register them in term_map.
         for db in datatype_binds {
@@ -4275,6 +4314,19 @@ impl TypeResolver {
                         prior_query_count,
                         &decl2,
                     );
+                    // The constructors of a local datatype are
+                    // constructors, not values, to the patterns that
+                    // follow.
+                    if let DeclKind::Datatype(datatype_binds) = &decl2.kind {
+                        running_env = Rc::new(ConstructorTypeEnv {
+                            parent: running_env,
+                            constructors: datatype_binds
+                                .iter()
+                                .flat_map(|db| &db.constructors)
+                                .map(|c| c.name.clone())
+                                .collect(),
+                        });
+                    }
                     decl_list2.push(decl2);
                     term_map.clear();
                 }

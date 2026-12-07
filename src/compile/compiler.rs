@@ -523,7 +523,7 @@ impl<'a> Compiler<'a> {
     fn compile_datatype_decl(
         &self,
         datatype_binds: &[DatatypeBind],
-        _bindings: &mut [Binding],
+        bindings: &mut Vec<Binding>,
         actions: Option<&mut Vec<Box<dyn Action>>>,
     ) {
         if let Some(actions) = actions {
@@ -531,6 +531,18 @@ impl<'a> Compiler<'a> {
                 actions.push(Box::new(DatatypeDeclAction {
                     datatype_bind: db.clone(),
                 }));
+            }
+        } else {
+            // A datatype declared in a `let`: its constructors are in
+            // scope for the declarations and body that follow, as the
+            // values that a top-level declaration binds at run time.
+            for db in datatype_binds {
+                for (tag, con) in db.constructors.iter().enumerate() {
+                    bindings.push(Binding::of_name_value(
+                        &con.name,
+                        &Some(constructor_val(tag, con.type_.is_some())),
+                    ));
+                }
             }
         }
     }
@@ -2936,19 +2948,23 @@ impl Action for DatatypeDeclAction {
         // user-defined tag is the constructor's 0-based position
         // within the datatype declaration.
         for (tag, con) in db.constructors.iter().enumerate() {
-            let val = if con.type_.is_some() {
-                // Value-carrying: a Code that wraps arg in
-                // Val::Constructor(tag, arg).
-                Val::Code(Arc::new(Code::ConstructorWrap(tag)))
-            } else {
-                // Nullary: just the tagged value.
-                Val::Constructor(tag, Box::new(Val::Unit))
-            };
+            let val = constructor_val(tag, con.type_.is_some());
             r.emit_effect(Effect::AddBinding(Binding::of_name_value(
                 &con.name,
                 &Some(val),
             )));
         }
+    }
+}
+
+/// The value of a datatype's constructor: for one that carries a value,
+/// code that wraps its argument in `Val::Constructor(tag, arg)`; for a
+/// nullary one, the tagged value.
+fn constructor_val(tag: usize, carries_value: bool) -> Val {
+    if carries_value {
+        Val::Code(Arc::new(Code::ConstructorWrap(tag)))
+    } else {
+        Val::Constructor(tag, Box::new(Val::Unit))
     }
 }
 

@@ -222,6 +222,50 @@ impl SimpleTypeEnv {
     }
 }
 
+/// Type environment that marks some of its parent's names as
+/// constructors: those of a datatype declared in a `let`, so that a
+/// pattern that names one is a constructor pattern, not a variable.
+#[derive(Clone)]
+pub struct ConstructorTypeEnv {
+    pub parent: Rc<dyn TypeEnv>,
+    pub constructors: Vec<String>,
+}
+
+impl TypeEnv for ConstructorTypeEnv {
+    fn get(&self, name: &str, t: &mut TypeResolver) -> Option<BindType> {
+        match self.parent.get(name, t) {
+            Some(BindType::Val(term))
+                if self.constructors.iter().any(|c| c == name) =>
+            {
+                Some(BindType::Constructor(term))
+            }
+            other => other,
+        }
+    }
+
+    fn binds(&self, name: &str) -> bool {
+        self.parent.binds(name)
+    }
+
+    fn bind(&self, name: String, term: Term) -> Rc<dyn TypeEnv> {
+        SimpleTypeEnv::with_parent_and_binding(
+            Rc::new(self.clone()),
+            name,
+            term,
+        )
+    }
+
+    fn bind_all(&self, bindings: &[(String, Term)]) -> Rc<dyn TypeEnv> {
+        SimpleTypeEnv::with_parent_and_bindings(Rc::new(self.clone()), bindings)
+    }
+
+    fn builder(&self) -> TypeEnvBuilder {
+        TypeEnvBuilder {
+            env: Rc::new(self.clone()),
+        }
+    }
+}
+
 /// Simple type environment backed by a function from names to terms.
 /// Delegates to a parent.
 #[derive(Clone)]

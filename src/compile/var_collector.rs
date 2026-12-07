@@ -49,6 +49,10 @@ pub struct VarCollector<'a> {
     rec_fns: &'a Environment,
     defs: Vec<Binding>,
     refs: Vec<Binding>,
+    /// The constructors of the datatypes declared in a `let` within the
+    /// expression. A reference to one is not captured: the compiler
+    /// binds it to its value where the datatype is declared.
+    constructors: HashSet<String>,
 }
 
 impl<'a> VarCollector<'a> {
@@ -58,6 +62,7 @@ impl<'a> VarCollector<'a> {
             rec_fns,
             defs: Vec::new(),
             refs: Vec::new(),
+            constructors: HashSet::new(),
         }
     }
 
@@ -117,6 +122,7 @@ impl<'a> VarCollector<'a> {
                 Some(Val::Code(c)) if matches!(c.as_ref(), Code::Link(_, _))
             );
             if !defined_vars.contains(name)
+                && !self.constructors.contains(name)
                 && !env_recursive_fn
                 && seen_refs.insert(name.clone())
             {
@@ -191,6 +197,13 @@ impl Decl {
                 for val_bind in val_binds {
                     val_bind.pat.collect_vars(collector);
                     val_bind.expr.collect_vars(collector);
+                }
+            }
+            Decl::Datatype(datatype_binds) => {
+                for db in datatype_binds {
+                    for con in &db.constructors {
+                        collector.constructors.insert(con.name.clone());
+                    }
                 }
             }
             _ => {

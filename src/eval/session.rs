@@ -326,6 +326,15 @@ impl Session {
             .datatype_constructors
             .keys()
             .filter(|name| {
+                // A datatype declared in a `let` displaces nothing, as it
+                // is out of scope after the statement.
+                if resolved
+                    .type_map
+                    .local_datatype_constructors
+                    .contains_key(*name)
+                {
+                    return false;
+                }
                 // Redeclared as a datatype, with different constructors.
                 let redeclared = resolved
                     .type_map
@@ -366,8 +375,14 @@ impl Session {
 
         // Capture any new constructor sets from datatype declarations.
         for (name, cons) in &resolved.type_map.datatype_constructors {
-            self.datatype_constructors
-                .insert(name.clone(), cons.clone());
+            if !resolved
+                .type_map
+                .local_datatype_constructors
+                .contains_key(name)
+            {
+                self.datatype_constructors
+                    .insert(name.clone(), cons.clone());
+            }
         }
         for (name, t) in &resolved.type_map.constructor_arg_types {
             self.constructor_arg_types.insert(name.clone(), t.clone());
