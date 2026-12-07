@@ -53,7 +53,7 @@
 #![allow(dead_code)]
 
 use crate::compile::core::{
-    Decl, Expr, Match, ORDINAL, Pat, PatField, Rel, id_name,
+    Decl, Expr, Match, ORDINAL, Pat, PatField, Rel, id_name, is_char_extent,
     needs_brackets_as_function, written_infix,
 };
 use crate::compile::free_finder::free_names_in;
@@ -772,6 +772,9 @@ fn doc_bounded(e: &Expr, left: u8, right: u8) -> Doc {
         // A list does not break between its elements, as morel-java's
         // does not; an element may break within itself.
         Expr::List(_, elems) => {
+            if is_char_extent(elems) {
+                return lindig::text("extent \"char\"");
+            }
             let mut inner = vec![lindig::text("[")];
             for (i, e) in elems.iter().enumerate() {
                 if i > 0 {

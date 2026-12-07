@@ -26,6 +26,7 @@ use crate::compile::rel_printer;
 use crate::compile::span::Span;
 use crate::compile::type_env::Id;
 use crate::compile::types::{self, Checks, Label, Type};
+use crate::eval::char::Char;
 use crate::eval::val::Val;
 use crate::syntax::ast::JoinType;
 use crate::syntax::parser;
@@ -384,7 +385,11 @@ impl Expr {
                 ])
             }
             Expr::List(_, elems) => {
-                enclosed("[", "]", elems.iter().map(Expr::to_doc).collect())
+                if is_char_extent(elems) {
+                    text("extent \"char\"")
+                } else {
+                    enclosed("[", "]", elems.iter().map(Expr::to_doc).collect())
+                }
             }
             // A value that the inliner put in place of a name bound in
             // an earlier statement is written as the name, as
@@ -530,6 +535,16 @@ fn value_name(value: &Val) -> Option<String> {
     let address = value_address(value)?;
     NAMED_VALUES
         .with(|cell| cell.borrow().get(&address).map(|(_, name)| name.clone()))
+}
+
+/// Returns whether a list literal holds every `char`, in order: the
+/// extent that grounds a `char` variable, which a plan writes as
+/// `extent "char"`, as morel-java's does, rather than as 256 literals.
+pub(crate) fn is_char_extent(elems: &[Expr]) -> bool {
+    elems.len() == Char::MAX_ORD as usize + 1
+        && elems.iter().enumerate().all(|(i, e)| {
+            matches!(e, Expr::Literal(_, Val::Char(c)) if *c as usize == i)
+        })
 }
 
 /// Writes a name as a plan does: a reserved word in back-ticks, as in

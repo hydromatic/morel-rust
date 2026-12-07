@@ -625,6 +625,14 @@ Sys.planEx "1";
 (*) Char is a finite type (256 values), so the plan filters the extent directly.
 from c where c >= #"a" andalso c <= #"e" orelse c >= #"x" andalso c <= #"z";
 > val it = [#"a",#"b",#"c",#"d",#"e",#"x",#"y",#"z"] : char list
+Sys.planEx "1";
+> val it =
+>   {_|
+> val it =
+>   filter c [c >= #"a" andalso c <= #"e"
+>       orelse c >= #"x" andalso c <= #"z"] : char list
+>     extent "char" : char list
+> |_} : string
 
 (* --- FBBT (feasibility-based bound tightening) ---------------------
  * FBBT uses inequality conditions and tightens bounds to those that

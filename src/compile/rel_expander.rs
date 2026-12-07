@@ -33,6 +33,7 @@
 use crate::compile::core::{
     Expr, JoinKind, JoinRows, ORDINAL, Pat, PatField, RIGHT_ROW, ROW, Rel, Row,
     Step, StepKind, element_binder, element_type, fresh_name, fresh_row_name,
+    id_name, is_char_extent,
 };
 use crate::compile::expander::{DatatypeMap, FnEnv, and_all, list_bounds};
 use crate::compile::free_finder::free_names_in;
@@ -573,7 +574,20 @@ impl<'a> Expander<'a> {
                 node(Rel::Except(*d, args))
             }
             Rel::Filter(_, input, condition) => {
-                self.expand_filter(input, condition, conditions)
+                // The filter's row keeps its name, if what replaces its
+                // input names none: `filter c [...] extent "char"`.
+                let binder = match rel.as_ref() {
+                    Rel::Filter(row, ..) => {
+                        id_name(&row.name).map(String::from)
+                    }
+                    _ => None,
+                };
+                self.expand_filter(
+                    input,
+                    condition,
+                    conditions,
+                    binder.as_deref(),
+                )
             }
             Rel::Group(row, input, keys, aggs) => {
                 // A group builds its element, so a condition above it
@@ -637,6 +651,7 @@ impl<'a> Expander<'a> {
         input: &Expr,
         condition: &Expr,
         conditions: &[Expr],
+        binder: Option<&str>,
     ) -> Option<Expr> {
         // The translator hands a nested query the row through a `let`
         // around the whole condition, which is read out first, so that
@@ -666,7 +681,7 @@ impl<'a> Expander<'a> {
         if remaining.is_empty() {
             return Some(input);
         }
-        Some(filter_of(input, and_all(remaining)))
+        Some(filter_named(input, and_all(remaining), binder))
     }
 
     /// The conjuncts of a filter that still have to be tested once
@@ -2164,6 +2179,12 @@ fn same_element(collection: &Expr, t: &Rc<Type>) -> bool {
 /// first -- unless either reads the row's position, which the lower
 /// one counts before it drops rows and the upper one after.
 fn filter_of(input: Expr, condition: Expr) -> Expr {
+    filter_named(input, condition, None)
+}
+
+/// As [`filter_of`], but naming the row `binder` where the input's
+/// element has no name of its own.
+fn filter_named(input: Expr, condition: Expr, binder: Option<&str>) -> Expr {
     if let Expr::Rel(_, rel) = &input
         && let Rel::Filter(row, inner, lower) = rel.open()
         && !reads_ordinal(&lower)
@@ -2174,7 +2195,13 @@ fn filter_of(input: Expr, condition: Expr) -> Expr {
             return out;
         }
     }
-    let binder = element_binder(&input);
+    // morel-java leaves the extent of `char` in place, so its filter keeps
+    // the name of the row it had; a collection that a generator put in
+    // place of a leaf is a new input, and its row a new one.
+    let keeps_name =
+        matches!(&input, Expr::List(_, elems) if is_char_extent(elems));
+    let binder = element_binder(&input)
+        .or_else(|| binder.filter(|_| keeps_name).map(String::from));
     node(
         Rel::Filter(
             Row::placeholder(),
