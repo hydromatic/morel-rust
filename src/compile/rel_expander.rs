@@ -681,7 +681,15 @@ impl<'a> Expander<'a> {
         if remaining.is_empty() {
             return Some(input);
         }
-        Some(filter_named(input, and_all(remaining), binder))
+        // Where the filter still tests all it did, it keeps its condition
+        // as it was written, with the `let` through which a nested query
+        // reads the row, as morel-java's does.
+        let condition = if remaining.len() == conjuncts.len() {
+            condition.clone()
+        } else {
+            and_all(remaining)
+        };
+        Some(filter_named(input, condition, binder))
     }
 
     /// The conjuncts of a filter that still have to be tested once
