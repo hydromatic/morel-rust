@@ -5969,7 +5969,9 @@ impl TypeResolver {
             // functor layers (option, list, bag, vector) to the record,
             // then wrap the field's type in the same layers.
             let span = fun.span.union(&arg.span);
-            self.deduce_safe_record_selector_type(name, &span, &v_arg, v_result)
+            self.deduce_safe_record_selector_type(
+                name, &span, &arg.span, &fun.span, &v_arg, v_result,
+            )
         } else {
             self.deduce_apply_fn_type(env, fun, &v_fn, &v_arg, v_result)?
         };
@@ -6574,7 +6576,8 @@ impl TypeResolver {
         &self,
         field_name: &str,
         v_rec: &Var,
-        span: &Span,
+        arg_span: &Span,
+        field_span: &Span,
     ) -> SafeTunnel {
         // Build a substitution from the constraints gathered so far and use
         // it to *deeply* resolve the receiver type. (We can't use
@@ -6612,7 +6615,7 @@ impl TypeResolver {
                         "reference to field {field_name} of non-record \
                          type 'a"
                     ),
-                    span.clone(),
+                    arg_span.clone(),
                 ));
                 return SafeTunnel::Errored;
             };
@@ -6623,23 +6626,27 @@ impl TypeResolver {
                 continue;
             }
             if functors.is_empty() {
+                let type_name =
+                    TypeResolver::term_type_name(&op_defs, &subst, &current);
                 self.field_errors.borrow_mut().push((
                     format!(
-                        "'?.' applied to non-functor type {op_name} \
-                         (expected option, list, bag or vector)"
+                        "'?.' applied to non-functor type {type_name} \
+                         (expected option or list)"
                     ),
-                    span.clone(),
+                    arg_span.clone(),
                 ));
                 return SafeTunnel::Errored;
             }
             let Some(fields) = TypeResolver::field_list(&op_defs, &seq) else {
                 // Tunnelled to a leaf type that is not a record/tuple.
+                let type_name =
+                    TypeResolver::term_type_name(&op_defs, &subst, &current);
                 self.field_errors.borrow_mut().push((
                     format!(
                         "reference to field {field_name} of non-record \
-                         type {op_name}"
+                         type {type_name}"
                     ),
-                    span.clone(),
+                    arg_span.clone(),
                 ));
                 return SafeTunnel::Errored;
             };
@@ -6648,7 +6655,7 @@ impl TypeResolver {
                     TypeResolver::type_name(&op_defs, &seq, &fields);
                 self.field_errors.borrow_mut().push((
                     format!("no field '{field_name}' in type '{type_name}'"),
-                    span.clone(),
+                    field_span.clone(),
                 ));
                 return SafeTunnel::Errored;
             };
@@ -6671,6 +6678,8 @@ impl TypeResolver {
         &mut self,
         field_name: &str,
         span: &Span,
+        arg_span: &Span,
+        field_span: &Span,
         v_rec: &Var,
         v_field: &Var,
     ) -> Expr {
@@ -6683,7 +6692,7 @@ impl TypeResolver {
         // it now and unify the result directly. This avoids the action's
         // inability to re-fire when an inner functor element resolves later
         // than the receiver (e.g. an inline `[SOME {y=1}, NONE]`).
-        match self.tunnel_safe_eager(field_name, v_rec, span) {
+        match self.tunnel_safe_eager(field_name, v_rec, arg_span, field_span) {
             SafeTunnel::Resolved(result) => {
                 self.equiv(&result, v_field);
                 let selector_kind =
@@ -6702,7 +6711,10 @@ impl TypeResolver {
             field_name: String,
             v_field: Var,
             errors: Rc<RefCell<Vec<(String, Span)>>>,
-            span: Span,
+            /// Where an error about the receiver is reported.
+            arg_span: Span,
+            /// Where an error about the field is reported.
+            field_span: Span,
         }
         impl Action for SafeNavAction {
             fn accept(
@@ -6716,7 +6728,9 @@ impl TypeResolver {
                 // This action may fire several times as the receiver type
                 // resolves; clear any error from a previous (less resolved)
                 // firing so the final state reflects the resolved type.
-                self.errors.borrow_mut().retain(|(_, s)| s != &self.span);
+                self.errors.borrow_mut().retain(|(_, s)| {
+                    s != &self.arg_span && s != &self.field_span
+                });
 
                 // Tunnel through functor layers (option, list, bag, vector)
                 // to the record, collecting the ops so the field's type can
@@ -6737,10 +6751,16 @@ impl TypeResolver {
                     }
                     if functors.is_empty() {
                         self.errors.borrow_mut().push((
-                            "'?.' applied to non-functor type (expected \
-                             option, list, bag or vector)"
-                                .to_string(),
-                            self.span.clone(),
+                            format!(
+                                "'?.' applied to non-functor type {} \
+                                 (expected option or list)",
+                                TypeResolver::term_type_name(
+                                    op_defs,
+                                    substitution,
+                                    &current
+                                )
+                            ),
+                            self.arg_span.clone(),
                         ));
                         return;
                     }
@@ -6749,10 +6769,15 @@ impl TypeResolver {
                     else {
                         self.errors.borrow_mut().push((
                             format!(
-                                "reference to field {} of non-record type",
-                                self.field_name
+                                "reference to field {} of non-record type {}",
+                                self.field_name,
+                                TypeResolver::term_type_name(
+                                    op_defs,
+                                    substitution,
+                                    &current
+                                )
                             ),
-                            self.span.clone(),
+                            self.arg_span.clone(),
                         ));
                         return;
                     };
@@ -6760,8 +6785,17 @@ impl TypeResolver {
                         field_list.iter().position(|f| *f == self.field_name)
                     else {
                         self.errors.borrow_mut().push((
-                            format!("no field '{}' in type", self.field_name),
-                            self.span.clone(),
+                            format!(
+                                "no field '{}' in type '{}'",
+                                self.field_name,
+                                TypeResolver::type_name_of(
+                                    op_defs,
+                                    substitution,
+                                    &seq,
+                                    &field_list
+                                )
+                            ),
+                            self.field_span.clone(),
                         ));
                         return;
                     };
@@ -6784,7 +6818,8 @@ impl TypeResolver {
                 field_name: field_name.to_string(),
                 v_field: *v_field,
                 errors: self.field_errors.clone(),
-                span: span.clone(),
+                arg_span: arg_span.clone(),
+                field_span: field_span.clone(),
             }),
         ));
 
