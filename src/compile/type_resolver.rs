@@ -7651,6 +7651,55 @@ impl TypeResolver {
     ///
     /// This corresponds to Java's `aggKindOfType`.
     fn agg_kind_of_term(&self, term: &Term) -> CollectionKind {
+        match self.agg_kind_of_term_direct(term) {
+            CollectionKind::MatchInput => self.agg_kind_of_term_unified(term),
+            kind => kind,
+        }
+    }
+
+    /// As [`agg_kind_of_term`](Self::agg_kind_of_term), but resolving the
+    /// term through every equation gathered so far, as
+    /// [`resolves_to_collection`](Self::resolves_to_collection) does. A
+    /// function declared in a `let`, such as `fun count_bag b = Bag.length
+    /// b`, reaches the type of its parameter only through several
+    /// equations, where a declaration from an earlier statement has it
+    /// in its own term.
+    fn agg_kind_of_term_unified(&self, term: &Term) -> CollectionKind {
+        let term_pairs: Vec<(Term, Term)> = self
+            .terms
+            .iter()
+            .map(|(var, t)| (t.clone(), Term::Variable(*var)))
+            .collect();
+        let Ok(subst) = self.unifier.unify(
+            term_pairs.as_ref(),
+            &NullTracer,
+            self.actions.as_ref(),
+        ) else {
+            return CollectionKind::MatchInput;
+        };
+        let Term::Sequence(seq) = subst.resolve_term(term) else {
+            return CollectionKind::MatchInput;
+        };
+        if seq.op != self.fn_op || seq.terms.len() != 2 {
+            return CollectionKind::MatchInput;
+        }
+        match &seq.terms[0] {
+            Term::Sequence(param) if param.op == self.collection_op => {
+                match &param.terms[1] {
+                    Term::Sequence(o) if o.op == self.ordered_op => {
+                        CollectionKind::List
+                    }
+                    Term::Sequence(o) if o.op == self.unordered_op => {
+                        CollectionKind::Bag
+                    }
+                    _ => CollectionKind::MatchInput,
+                }
+            }
+            _ => CollectionKind::MatchInput,
+        }
+    }
+
+    fn agg_kind_of_term_direct(&self, term: &Term) -> CollectionKind {
         let Term::Sequence(seq) = self.resolve_var_term(term) else {
             return CollectionKind::MatchInput;
         };

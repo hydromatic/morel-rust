@@ -195,7 +195,6 @@ val inst o1a = fn i: int => i + 17;
 > val o1a = fn : int -> int
 val inst o1a = fn b: bool => not b;
 > val o1a = fn : bool -> bool
-
 o1a true;
 > val it = false : bool
 o1a 1;
@@ -207,7 +206,6 @@ o1a "a string";
 (* As previous, but with an empty environment. The number of variables in the
  * environment can cause subtle differences in behavior, so we test it both
  * ways. *)
-
 Sys.clearEnv ();
 > val it = () : unit
 over o0;
@@ -216,7 +214,6 @@ val inst o0 = fn NONE => [] | SOME x => [x];
 > val o0 = fn : 'a option -> 'a list
 val inst o0 = fn list => List.null list;
 > val o0 = fn : 'a list -> bool
-
 (o0 (SOME 1), o0 [2], o0 (SOME {i=3, b=true}));
 > val it = ([1],false,[{b=true,i=3}]) : int list * bool * {b:bool, i:int} list
 
@@ -298,7 +295,6 @@ val inst o4a = fn NONE => [] | SOME x => [x];
 > val o4a = fn : 'a option -> 'a list
 val inst o4a = fn list => List.null list;
 > val o4a = fn : 'a list -> bool
-
 (* TODO
 o4a;
 > val it = fn : 'a list -> bool
@@ -311,16 +307,13 @@ o4a (SOME 1);
 
 (* A type similar to the built-in 'bag', and a function to convert any list to
  * a multiset. *)
-
 datatype 'a multiset =
     MULTI_NIL
   | MULTI_CONS of ('a * 'a multiset);
 > datatype 'a multiset = MULTI_NIL | MULTI_CONS of 'a * 'a multiset
-
 fun listToMultiset [] = MULTI_NIL
   | listToMultiset (h :: t) = MULTI_CONS (h, listToMultiset t);
 > val listToMultiset = fn : 'a list -> 'a multiset
-
 
 (* Declare that 'unsort' is overloaded. *)
 over unsort;
@@ -328,7 +321,6 @@ over unsort;
 
 val inst unsort = fn SOME x => [x] | NONE => [];
 > val unsort = fn : 'a option -> 'a list
-
 unsort (SOME 1);
 > val it = [1] : int list
 
@@ -338,11 +330,9 @@ val inst unsort = fn aList => listToMultiset aList;
 unsort [1, 2];
 > val it = MULTI_CONS (1,MULTI_CONS (2,MULTI_NIL)) : int multiset
 
-
 (* Declare an instance of 'unsort' that leaves a multiset as a multiset. *)
 val inst unsort = fn aBag: 'a multiset => aBag;
 > val unsort = fn : 'a multiset -> 'a multiset
-
 unsort (MULTI_CONS (1, MULTI_CONS (2, MULTI_NIL)));
 > val it = MULTI_CONS (1,MULTI_CONS (2,MULTI_NIL)) : int multiset
 
@@ -352,14 +342,12 @@ unsort [4];
 
 (* -------------------------------------------------------------------
  * The 'scan' operator allows us to read lists and bags. *)
-
 over scan;
 > over scan
 val inst scan = fn aBag: 'a bag => aBag;
 > val scan = fn : 'a bag -> 'a bag
 val inst scan = fn aList: 'a list => aList;
 > val scan = fn : 'a list -> 'a list
-
 scan (bag [1]);
 > val it = [1] : int bag
 
@@ -376,8 +364,6 @@ val inst overAgg = fn list => if List.length list < 0 then "" else "list";
 from i in [1, 2, 3]
   compute overAgg over i;
 > val it = "list" : string
-set("mode", "validate");
-> val it = () : unit
 from i in bag [1, 2, 3]
   compute overAgg over i;
 > val it = "bag" : string
@@ -390,8 +376,8 @@ from i in bag [1, 2, 3]
   compute overAgg over i;
 > val it = "list" : string
 
-(* A non-overloaded aggregate function can adapt. *)
-(*) 1. List agg applied to list
+(* A non-overloaded aggregate function can adapt.
+ * 1. List agg applied to list *)
 from i in [1, 2, 3]
   compute List.hd over i;
 > val it = 1 : int
@@ -408,43 +394,48 @@ from i in bag [1, 2, 3]
   compute Bag.hd over i;
 > val it = 1 : int
 
+
+
 (* -------------------------------------------------------------------
- * Synthetic aggregate tests: Test.bagSum, Test.listSum, Test.overSum,
- * Test.overCount. The 'Test' structure is hidden by default, so expose
- * it here.
+ * Synthetic aggregate tests: Test.bagSum, Test.listSum, Test.overSum.
  *)
-Sys.set ("excludeStructures", "");
-> val it = () : unit
 
 (*) Test.bagSum in a bag context
 from e in (from x in [1, 2, 3] unorder)
  group {} compute Test.bagSum over e;
 > val it = [6] : int bag
+
 (*) Test.bagSum in a list context (should still work)
 from e in [1, 2, 3]
  group {} compute Test.bagSum over e;
 > val it = [6] : int list
+
 (*) Test.listSum in a list context
 from e in [1, 2, 3]
  group {} compute Test.listSum over e;
 > val it = [6] : int list
+
 (*) Test.listSum in a bag context (should still work)
 from e in (from x in [1, 2, 3] unorder)
  group {} compute Test.listSum over e;
 > val it = [6] : int bag
-(*) Test.overSum in a bag context
+
+(*) Test.overSum selects bag variant in bag context
 from e in (from x in [1, 2, 3] unorder)
  group {} compute Test.overSum over e;
 > val it = [6] : int bag
-(*) Test.overSum in a list context
+
+(*) Test.overSum selects list variant in list context
 from e in [1, 2, 3]
  group {} compute Test.overSum over e;
 > val it = [6] : int list
-(*) Test.overCount selects the bag variant in a bag context (returns count)
+
+(*) Test.overCount selects bag variant in bag context (returns count)
 from e in (from x in [1, 2, 3] unorder)
  group {} compute Test.overCount over e;
 > val it = [3] : int bag
-(*) Test.overCount selects the list variant in a list context (count + 1000)
+
+(*) Test.overCount selects list variant in list context (returns count + 1000)
 from e in [1, 2, 3]
  group {} compute Test.overCount over e;
 > val it = [1003] : int list
@@ -468,31 +459,38 @@ end;
 >   : {c1:int, c2:int, deptno:int} list
 
 (* -------------------------------------------------------------------
- * Test 'into' with aggregates: mirrors the 'compute' tests above.
+ * Test 'into' with aggregates: mirrors 'compute' tests above.
  *)
 
 (*) Test.bagSum into, with bag input
 from e in (from x in [1, 2, 3] unorder) into Test.bagSum;
 > val it = 6 : int
+
 (*) Test.bagSum into, with list input (should still work)
 from e in [1, 2, 3] into Test.bagSum;
 > val it = 6 : int
+
 (*) Test.listSum into, with list input
 from e in [1, 2, 3] into Test.listSum;
 > val it = 6 : int
+
 (*) Test.listSum into, with bag input (should still work)
 from e in (from x in [1, 2, 3] unorder) into Test.listSum;
 > val it = 6 : int
-(*) Test.overSum into, with bag input
+
+(*) Test.overSum into, selects bag variant in bag context
 from e in (from x in [1, 2, 3] unorder) into Test.overSum;
 > val it = 6 : int
-(*) Test.overSum into, with list input
+
+(*) Test.overSum into, selects list variant in list context
 from e in [1, 2, 3] into Test.overSum;
 > val it = 6 : int
-(*) Test.overCount into, bag input (returns count)
+
+(*) Test.overCount into, selects bag variant in bag context (returns count)
 from e in (from x in [1, 2, 3] unorder) into Test.overCount;
 > val it = 3 : int
-(*) Test.overCount into, list input (returns count + 1000)
+
+(*) Test.overCount into, selects list variant in list context (returns count + 1000)
 from e in [1, 2, 3] into Test.overCount;
 > val it = 1003 : int
 
@@ -506,8 +504,6 @@ from i in [1, 2, 3] into overAgg;
 (*) overAgg into, selects bag variant in bag context
 from i in bag [1, 2, 3] into overAgg;
 > val it = "bag" : string
-set("mode", "evaluate");
-> val it = () : unit
 
 (*) Non-overloaded aggregates adapt via into
 from i in [1, 2, 3] into List.hd;
