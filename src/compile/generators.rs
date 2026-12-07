@@ -292,6 +292,23 @@ pub fn maybe_generator_with_scope(
     if tests_rebound() && maybe_rec_fn(cache, pat_name, constraints, fn_env) {
         return true;
     }
+    if tests_rebound()
+        && maybe_stripped_rec_fn(
+            cache,
+            pat,
+            pat_name,
+            pat_type,
+            ordered,
+            constraints,
+            fn_env,
+            datatypes,
+            outer_scope,
+            unbounded_siblings,
+            ungrounded,
+        )
+    {
+        return true;
+    }
     if maybe_function(
         cache,
         pat,
@@ -1827,13 +1844,8 @@ fn maybe_exists(
 /// does. A body of the shape `base orelse (exists ... where f (...)
 /// andalso step ...)` is a transitive closure: the base's membership
 /// seeds a fixed-point iteration that extends rows through the base
-/// relation, and the closure is exact, so the call is subsumed.
-///
-/// morel-go also grounds any other recursive call by its body's
-/// non-recursive branches, with the call kept as a filter over them;
-/// here a function's body is grounded only where it is put in place of
-/// a call, so the filter could not run, and such a call is left to the
-/// step list.
+/// relation, and the closure is exact, so the call is subsumed. Any
+/// other recursive call is left to [`maybe_stripped_rec_fn`].
 fn maybe_rec_fn(
     cache: &mut Cache,
     pat_name: &str,
@@ -1859,6 +1871,105 @@ fn maybe_rec_fn(
             cache.add(pat_name.to_string(), g);
             return true;
         }
+    }
+    false
+}
+
+/// Grounds a call of a recursive function that is not a closure that
+/// [`maybe_rec_fn`] can invert, by its body's non-recursive branches,
+/// as morel-go's `tryStripped` does. Those branches, with the call's
+/// argument in place of the formals, seed the candidates; the call
+/// itself stays as a filter over them, since the generator is
+/// unsealed. For example, in
+///
+/// ```sml
+/// fun path (x, y, n) =
+///   (edge (x, y) andalso n = 1) orelse
+///   (exists v0 where path (x, v0, n - 1) andalso edge (v0, y))
+/// ```
+///
+/// `from x, y, n where path (x, y, n)` grounds `x`, `y` and `n` by
+/// `edge (x, y) andalso n = 1`.
+#[allow(clippy::too_many_arguments)]
+fn maybe_stripped_rec_fn(
+    cache: &mut Cache,
+    pat: &Pat,
+    pat_name: &str,
+    pat_type: &Type,
+    ordered: bool,
+    constraints: &[Expr],
+    fn_env: &FnEnv,
+    datatypes: &DatatypeMap,
+    outer_scope: &BTreeSet<String>,
+    unbounded_siblings: &BTreeSet<String>,
+    ungrounded: &BTreeSet<String>,
+) -> bool {
+    for (idx, c) in constraints.iter().enumerate() {
+        let Expr::Apply(_, f, arg, _) = c else {
+            continue;
+        };
+        let Expr::Identifier(_, name) = f.as_ref() else {
+            continue;
+        };
+        let Some((param, body)) = fn_env.get(name) else {
+            continue;
+        };
+        if !contains_self_call(body, name)
+            || !free_names_in(arg).contains(pat_name)
+        {
+            continue;
+        }
+        let Some(binds) = formal_bindings(param, arg) else {
+            continue;
+        };
+        let disjuncts = split_orelse(&substitute(body, &binds));
+        let safe: Vec<Expr> = disjuncts
+            .iter()
+            .filter(|d| !contains_self_call(d, name))
+            .cloned()
+            .collect();
+        if safe.is_empty() || safe.len() == disjuncts.len() {
+            continue;
+        }
+        let stripped = safe
+            .into_iter()
+            .reduce(make_orelse)
+            .expect("at least one disjunct");
+        let mut augmented: Vec<Expr> = constraints
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != idx)
+            .map(|(_, oc)| oc.clone())
+            .collect();
+        augmented.extend(split_conjuncts(&stripped));
+        let mut probe = Cache::new();
+        let mut env2 = fn_env.clone();
+        env2.remove(name);
+        if !maybe_generator_with_scope(
+            &mut probe,
+            pat,
+            pat_name,
+            pat_type,
+            ordered,
+            &augmented,
+            &env2,
+            datatypes,
+            outer_scope,
+            unbounded_siblings,
+            ungrounded,
+        ) {
+            continue;
+        }
+        let Some(g) = probe.best(pat_name) else {
+            continue;
+        };
+        let mut g = g.clone();
+        // The branches under-approximate the call, and their unused
+        // conjuncts are not tested here; the call, kept as a filter,
+        // decides each row.
+        g.sealed = false;
+        cache.add(pat_name.to_string(), g);
+        return true;
     }
     false
 }
