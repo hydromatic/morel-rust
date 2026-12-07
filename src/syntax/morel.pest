@@ -466,9 +466,9 @@ let_expr = { _let ~ decl_list ~ _in ~ expr ~ _end }
 decl_list = { (decl ~ ";"?)+ }
 
 // -- Relational expressions ------------------------------
-from_expr = { _from ~ scan_list? ~ step* ~ terminal_step? }
+from_expr = { _from ~ scan_list? ~ step* }
 exists_expr = { _exists ~ scan_list? ~ step* }
-forall_expr = { _forall ~ scan_list? ~ step* ~ require }
+forall_expr = { _forall ~ scan_list? ~ step* }
 
 scan_list = { scan1 ~ ("," ~ scan)* }
 scan1 = { scan1_eq | scan1_in | pat }
@@ -482,13 +482,18 @@ scan_in = { pat ~ _in ~ expr ~ (_on ~ expr)? }
 // comma-separated scans after it are plain (inner) scans.
 join = { (_left | _right | _full)? ~ _join ~ scan ~ ("," ~ scan)* }
 
+// `compute` and `into` must be the last step of a `from`, and `require`
+// of a `forall`; the type resolver says so, rather than the parser.
 step = {
-    _distinct
+    compute
+  | _distinct
   | except
   | group
   | intersect
+  | into_
   | join
   | order
+  | require
   | skip
   | take
   | through
@@ -497,11 +502,6 @@ step = {
   | where_
   | yield_
   | yield_all
-}
-
-terminal_step = {
-    compute
-  | into_
 }
 
 group_list = { labeled_expr ~ ("," ~ labeled_expr)* }

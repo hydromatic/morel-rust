@@ -3424,14 +3424,12 @@ from e in emps
 > val it = 90 : int
 
 (*) Multiple 'into' is not allowed
-(* TODO: enable
 from e in emps
   yield e.deptno
   into sum
   into sum;
 > stdIn:4.3-4.11 Error: 'into' step must be last in 'from'
 >   raised at: stdIn:4.3-4.11
-*)
 
 (*) Empty from
 from;

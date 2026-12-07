@@ -1098,19 +1098,6 @@ impl MorelParser {
 
     fn from_expr(input: ParseInput) -> ParseResult<Expr> {
         Ok(match_nodes!(input.children();
-            [_from(_), scan_list(scans), step(s).., terminal_step(ts)] => {
-                let steps =
-                    scans.into_iter()
-                        .chain(s.into_iter().flatten().collect::<Vec<_>>())
-                        .chain([ts])
-                        .collect();
-                ExprKind::From(steps).wrap(input)
-            },
-            [_from(_), step(s).., terminal_step(ts)] => {
-                let steps: Vec<Step> =
-                    s.into_iter().flatten().chain([ts]).collect();
-                ExprKind::From(steps).wrap(input)
-            },
             [_from(_), scan_list(scans), step(s)..] => {
                 let steps =
                     scans.into_iter().chain(s.into_iter().flatten()).collect();
@@ -1141,36 +1128,31 @@ impl MorelParser {
 
     fn forall_expr(input: ParseInput) -> ParseResult<Expr> {
         Ok(match_nodes!(input.children();
-            [_forall(_), scan_list(scans), step(s).., require(r)] => {
+            [_forall(_), scan_list(scans), step(s)..] => {
                 let steps =
                     scans.into_iter()
                         .chain(s.into_iter().flatten().collect::<Vec<_>>())
-                        .chain([r])
                         .collect();
                 ExprKind::Forall(steps).wrap(input)
             },
-            [_forall(_), step(s).., require(r)] => {
-                let steps = s.into_iter().flatten().chain([r]).collect();
+            [_forall(_), step(s)..] => {
+                let steps = s.into_iter().flatten().collect();
                 ExprKind::Forall(steps).wrap(input)
             },
-        ))
-    }
-
-    fn terminal_step(input: ParseInput) -> ParseResult<Step> {
-        Ok(match_nodes!(input.children();
-            [compute(s)] => s,
-            [into_(s)] => s,
         ))
     }
 
     fn step(input: ParseInput) -> ParseResult<Vec<Step>> {
         Ok(match_nodes!(input.children();
+            [compute(s)] => vec![s],
             [_distinct(_)] => vec![StepKind::Distinct.wrap(input)],
             [except(s)] => vec![s],
             [group(s)] => vec![s],
             [intersect(s)] => vec![s],
+            [into_(s)] => vec![s],
             [join(steps)] => steps,
             [order(s)] => vec![s],
+            [require(s)] => vec![s],
             [skip(s)] => vec![s],
             [take(s)] => vec![s],
             [through(s)] => vec![s],
