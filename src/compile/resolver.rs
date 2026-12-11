@@ -3065,6 +3065,17 @@ impl<'a> Resolver<'a> {
                         Type::Record(_, _) | Type::Tuple(_)
                     ) {
                         format!("no field '{}' in type '{}'", name, param_type)
+                    } else if matches!(param_type, Type::Variable(_)) {
+                        // A field of something whose record type was
+                        // never settled: the parameter of
+                        // `fn (e, job) => e.job = job`, where nothing
+                        // says what else `e` has. As morel-java's
+                        // `Resolver`.
+                        format!(
+                            "unresolved flex record (can't tell what \
+                             fields there are besides #{})",
+                            name
+                        )
                     } else {
                         format!(
                             "reference to field {} \

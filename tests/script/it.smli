@@ -98,8 +98,6 @@ val x = "b";
 x;
 > val it = "b" : string
 
-(* Morel-rust cannot yet type-resolve 'o' applied to lambdas, so this
- * section is validated but not evaluated. *)
 (*) 'it' holds a function value like any other, and can be applied.
 (fn x => x + 1) o (fn x => x * 2);
 > val it = fn : int -> int

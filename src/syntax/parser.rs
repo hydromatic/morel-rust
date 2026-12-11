@@ -151,8 +151,25 @@ pub fn parse_type_scheme(input: &str) -> ParseResult<TypeScheme> {
     ))
 }
 
+/// The span of a node, less any whitespace that the node's last
+/// optional part consumed before failing to match. In
+/// `if b then raise Bind else ()`, the `raise` expression ends at
+/// `Bind`, not at the space before `else`, as in morel-java.
 fn input_to_span(input: &ParseInput) -> Span {
-    Span::make(input.user_data().clone(), input.as_pair().as_span())
+    let span = input.as_pair().as_span();
+    let text = span.as_str();
+    let trimmed = text.trim_end_matches([' ', '\t', '\r', '\n']);
+    let span = if trimmed.len() < text.len() && !trimmed.is_empty() {
+        pest::Span::new(
+            span.get_input(),
+            span.start(),
+            span.start() + trimmed.len(),
+        )
+        .unwrap_or(span)
+    } else {
+        span
+    };
+    Span::make(input.user_data().clone(), span)
 }
 
 impl LiteralKind {
@@ -270,6 +287,18 @@ impl MorelParser {
     fn doc_comment(input: ParseInput) -> ParseResult<Attribute> {
         let span = input_to_span(&input);
         let body_text = match_nodes!(input.children(); [doc_body(s)] => s);
+        // Strip the leading whitespace and a single '*' from each line,
+        // as ocamldoc's -stars does, and as morel-java does: whitespace
+        // before the asterisk is dropped along with it, whitespace after
+        // it is kept.
+        let body_text = body_text
+            .split('\n')
+            .map(|line| {
+                let rest = line.trim_start_matches([' ', '\t']);
+                rest.strip_prefix('*').unwrap_or(line)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         // Wrap the body in quotes to form a Morel string-literal source.
         // Newlines stay as raw newlines so the resulting Val::String,
         // when shell-displayed, escapes them back to `\n` for multi-line

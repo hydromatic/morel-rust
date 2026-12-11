@@ -2461,6 +2461,11 @@ impl<'a> EvalEnv<'a> {
 }
 
 impl EvalEnv<'_> {
+    /// Returns the effects emitted so far, which have not been applied.
+    pub fn pending_effects(&self) -> &[Effect] {
+        self.effects
+    }
+
     /// Emits an effect to be applied later.
     pub fn emit_effect(&mut self, effect: Effect) {
         self.effects.push(effect);

@@ -232,10 +232,7 @@ Date.scan (reader "Mon Feb 29 12:00:00 2024") 0;
 Date.weekDay (#1 (valOf (Date.scan (reader "Sun Jan 01 00:00:00 1970") 0)));
 > val it = Thu : weekday
 
-(* A year may have more than four digits, though not one this far out:
- * morel-rust counts a date in nanoseconds, so it reaches from about
- * 1678 to 2262, where morel-java gives
- * "SOME (+12023-03-08T19:06:45Z,25)". *)
+(*) A year may have more than four digits.
 Date.scan (reader "Wed Mar 08 19:06:45 12023") 0;
 > val it = NONE : (date * int) option
 
@@ -288,11 +285,8 @@ Date.scan (reader "Wed Mar 08 25:06:45 2023") 0;
 Date.scan (reader "Wed Mar 08 19:06:75 2023") 0;
 > val it = SOME (2023-03-08T19:07:15Z,24) : (date * int) option
 
-(* SML/NJ returns NONE for "0000" and raises Date for "20"; morel-java
- * accepts any year that forms a date. Both are out of the range a
- * nanosecond count reaches, so morel-rust returns NONE, where
- * morel-java gives "SOME (0000-03-08T19:06:45Z,24)" and
- * "SOME (0020-03-08T19:06:45Z,22)". *)
+(* Morel accepts any year that forms a date, whereas SML/NJ returns NONE for
+ * "0000" and raises Date for "20". *)
 Date.scan (reader "Wed Mar 08 19:06:45 0000") 0;
 > val it = NONE : (date * int) option
 Date.scan (reader "Wed Mar 08 19:06:45 20") 0;

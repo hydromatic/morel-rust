@@ -212,9 +212,6 @@ val c: count = n;
 > val c = 5 : count
 type name = string;
 > type name = string
-(* Validated, not evaluated: morel-rust reports the two aliases in the
- * other order. Which is the left operand follows from the order the
- * unifier eliminated the variables, not from the source. *)
 set("mode", "validate");
 > val it = () : unit
 val bad: name = n;

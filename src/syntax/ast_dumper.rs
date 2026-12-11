@@ -399,11 +399,30 @@ fn dump_type_kind(b: &mut String, t: &Type) {
     match &t.kind {
         // lint: sort until '#}' where '##TypeKind::'
         TypeKind::App(args, head) => {
-            b.push_str("(appType ");
-            dump_type(b, head);
-            for a in args {
-                b.push(' ');
-                dump_type(b, a);
+            // A named type applied to arguments, `int list` or
+            // `(int, string) either`, is dumped as morel-java dumps it:
+            // `(named list (named int))`.
+            if let TypeKind::Id(name) = &head.kind {
+                b.push_str("(named ");
+                b.push_str(name);
+                for a in args {
+                    if let TypeKind::Composite(ts) = &a.kind {
+                        for t in ts {
+                            b.push(' ');
+                            dump_type(b, t);
+                        }
+                    } else {
+                        b.push(' ');
+                        dump_type(b, a);
+                    }
+                }
+            } else {
+                b.push_str("(appType ");
+                dump_type(b, head);
+                for a in args {
+                    b.push(' ');
+                    dump_type(b, a);
+                }
             }
             b.push(')');
         }

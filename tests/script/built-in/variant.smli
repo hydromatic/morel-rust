@@ -74,10 +74,15 @@ Variant.print (LIST [INT 1, INT 2, INT 3]);
 (*) Variant.parse : string -> variant
 Variant.parse;
 > val it = fn : string -> variant
-(* TODO: morel-rust's Variant.parse is not yet implemented; the calls below
- * are exercised in morel-java's variant.smli.
- * Variant.parse "()";
- * Variant.parse "42";
- * Variant.parse "true"; *)
+set("mode", "validate");
+> val it = () : unit
+Variant.parse "()";
+> val it = () : unit variant
+Variant.parse "42";
+> val it = 42 : int variant
+Variant.parse "true";
+> val it = true : bool variant
+set("mode", "evaluate");
+> val it = () : unit
 
 (*) End variant.smli

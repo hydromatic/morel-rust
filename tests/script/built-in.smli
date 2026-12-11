@@ -23,12 +23,19 @@ Sys.set ("printLength", NONE);
 Sys.set ("stringDepth", NONE);
 > val it = () : unit
 
+(*) Set properties for deterministic Date/Time tests.
+Sys.set ("timeZone", "UTC");
+> val it = () : unit
+Sys.set ("now", "2024-01-01T00:00:00Z");
+> val it = () : unit
+
 (* Until we have a real "print" function, we use "ignore" to
  * suppress the output of expressions. *)
 fun print x = ignore x;
 > val print = fn : 'a -> unit
 
 (* Operators ------------------------------------------------------ *)
+
 2 + 3;
 > val it = 5 : int
 2 + 3 * 4;
@@ -46,6 +53,7 @@ from (i, j) in [(14, 3), (~14, 3), (14, ~3), (~14, ~3)]
  where (i div j) <> Int.`div` (i, j)
  orelse (i mod j) <> Int.`mod` (i, j);
 > val it = [] : {i:int, j:int} list
+
 fn x => x + 1;
 > val it = fn : int -> int
 Sys.plan ();
@@ -70,7 +78,6 @@ NONE = SOME 1;
 > val it = false : bool
 SOME "a" = NONE;
 > val it = false : bool
-
 SOME (SOME true);
 > val it = SOME (SOME true) : bool option option
 SOME (SOME [1,2,3]);
@@ -82,13 +89,10 @@ SOME (SOME {a=1, b=true});
  * The "descending" datatype, declared as follows:
  *   datatype 'a descending = DESC of 'a;
  *)
-
-
 DESC;
 > val it = fn : 'a -> 'a descending
 DESC 1;
 > val it = DESC 1 : int descending
-
 DESC (DESC "a");
 > val it = DESC (DESC "a") : string descending descending
 
@@ -810,7 +814,5 @@ op >=;
 > val it = false : bool
 0wx8000000000000000 >= 0w1;
 > val it = true : bool
-
-
 
 (*) End built-in.smli

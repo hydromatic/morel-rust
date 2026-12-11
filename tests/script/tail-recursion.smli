@@ -27,13 +27,24 @@ fun fact 0 = 1 | fact n = n * fact (n - 1);
 fact 5;
 > val it = 120 : int
 
-(* Needs tail-call optimization (TCO) to handle large depths
- * (depth > ~1,000). *)
+Sys.set ("printLength", NONE);
+> val it = () : unit
+
+(* Simple tail recursion ---------------------------------------------
+ * resum: a simple tail-recursive accumulator.
+ * Needs TCO to handle large inputs (depth > ~1,000).
+ *)
 let
-  fun resum (m, n) = if m = 0 then n else resum (m - 1, n + 1)
+  fun resum (m, n) =
+    if m = 0 then n
+    else resum (m - 1, n + 1)
 in
-  resum (1000000, 0)
+  resum (1000, 0)
 end;
+> val it = 1000 : int
+
+let fun resum (m, n) = if m = 0 then n else resum (m - 1, n + 1)
+in resum (1000000, 0) end;
 > val it = 1000000 : int
 
 (* Pattern 2: Top-level mutual recursion (`fun ... and ...`) ------ *)
@@ -55,8 +66,11 @@ even2 100000;
 odd2 100000;
 > val it = false : bool
 
-(* coprime: a single self-recursive fn that's also tail-recursive
- * regardless of branch. *)
+(* Coprime numbers ---------------------------------------------------
+ * coprime: tests whether two numbers are coprime.
+ * a and b are coprime if their greatest common divisor is 1.
+ * Uses mutual tail recursion.
+ *)
 fun coprime (a, b) =
   if a < 1 orelse b < 1 then false
   else if a = 1 orelse b = 1 then true
@@ -116,7 +130,8 @@ fun f5 (i, fc) =
 f5 (1, fn () => 99);
 > val it = 0 : int
 
-(* Pattern 6: N-queens (continuation + mutual recursion) -------------
+(* N-queens ----------------------------------------------------------
+ * N-queens: find one solution to the N-queens puzzle.
  * Based on https://rosettacode.org/wiki/N-queens_problem#Standard_ML
  * See https://github.com/hydromatic/morel/issues/148.
  *)
@@ -126,8 +141,7 @@ fun threat (x, y) (x', y') =
   x = x' orelse y = y' orelse abs (x - x') = abs (y - y');
 > val threat = fn : int * int -> int * int -> bool
 
-(* 'conflict' returns true if a position conflicts with any queen in
- * the list. *)
+(*) 'conflict' returns true if a position conflicts with any queen in the list.
 fun conflict pos = List.`exists` (threat pos);
 > val conflict = fn : int * int -> (int * int) list -> bool
 
@@ -194,9 +208,72 @@ fun queens' n =
 queens' 8;
 > val it = SOME [(8,4),(7,2),(6,7),(5,3),(4,6),(3,8),(2,5),(1,1)] : (int * int) list option
 
-(* Pattern 7: `val rec ... and` with tuple pattern -------------------
- * `val rec (x, y) = (1, 2)` is morel-specific; SML/NJ rejects it.
+(* For higher values of N, the algorithm is correct but takes too
+ * long to run. *)
+(*
+(*) N=16, t=4 seconds
+queens 16;
+> val it =
+>   SOME [(16,10),(15,8),(14,11),(13,4),(12,7),(11,16),(10,6),(9,15),(8,12),
+>    (7,14),(6,9),(5,13),(4,2),(3,5),(2,3),(1,1)] : (int * int) list option
+
+(*) N=20, t=24 seconds
+queens 20;
+> val it =
+>   SOME [(20,11),(19,6),(18,14),(17,7),(16,10),(15,8),(14,19),(13,16),(12,9),
+>    (11,17),(10,20),(9,18),(8,12),(7,15),(6,13),(5,4),(4,2),(3,5),(2,3),(1,1)]
+>   : (int * int) list option
+
+(*) N=24, t=65 seconds
+queens 24;
+> val it =
+>   SOME [(24,15),(23,17),(22,7),(21,13),(20,16),(19,12),(18,8),(17,6),(16,21),
+>    (15,10),(14,24),(13,20),(12,23),(11,19),(10,22),(9,18),(8,14),(7,11),(6,9),
+>    (5,4),(4,2),(3,5),(2,3),(1,1)] : (int * int) list option
+
+(*) N=28, t=678 seconds
+queens 28;
+> val it =
+>   SOME [(28,19),(27,21),(26,6),(25,20),(24,14),(23,10),(22,8),(21,18),(20,16),
+>    (19,12),(18,7),(17,27),(16,24),(15,26),(14,28),(13,22),(12,25),(11,23),
+>    (10,17),(9,15),(8,13),(7,11),(6,9),(5,4),(4,2),(3,5),(2,3),(1,1)]
+>   : (int * int) list option
+
+*)
+
+(* Mutual tail recursion ---------------------------------------------
+ * Mutual tail recursion: even/odd parity test.
+ * Uses 'fun ... and ...' to declare two mutually tail-recursive
+ * functions.
  *)
+fun even n = if n = 0 then true else odd (n - 1)
+and odd n = if n = 0 then false else even (n - 1);
+> val even = fn : int -> bool
+> val odd = fn : int -> bool
+
+even 0;
+> val it = true : bool
+
+even 1;
+> val it = false : bool
+
+odd 3;
+> val it = true : bool
+
+(*) Large inputs require TCO to avoid stack overflow.
+even 100000;
+> val it = true : bool
+
+odd 100000;
+> val it = false : bool
+
+odd 99999;
+> val it = true : bool
+
+(* Mutual recursion ----------------------------------------------- *)
+
+(* Test a recursive "let" that includes a pattern. I'm not sure
+ * whether this is valid Standard ML; SML-NJ doesn't like it. *)
 let
   val rec (x, y) = (1, 2)
   and f = fn n => if n = 1 then 1 else n * f (n - 1)
@@ -205,11 +282,13 @@ in
 end;
 > val it = 123 : int
 
-(* Pattern 8: Mutually recursive let-rec SCC -------------------------
+(* The following test ensures that inlining of mutually recursive
+ * functions does not prevent compilation from terminating.
+ *
  * Per GHC inlining, (f, g, h), (g, p, q) are strongly connected
- * components of the dependency graph. The compiler must terminate
- * on this declaration; the closures must cross-reference each
- * other correctly at runtime.
+ * components of the dependency graph. In each group, the inliner
+ * should choose one function as 'loop-breaker' that will not be
+ * inlined; say f and q.
  *)
 val p =
   let
@@ -222,14 +301,30 @@ val p =
     g
   end;
 > val p = fn : int -> int
-
 p 1;
 > val it = 4003 : int
-
 p 6;
 > val it = 3381 : int
-
 p 7;
+> val it = 3394 : int
+
+(*) Same logic, using 'fun' syntax
+fun q n =
+  let
+    fun f i = g (i + 1)
+    and g i = h (i + 2) + p (i + 4)
+    and h i = if i > 100 then i + 8 else f (i + 16)
+    and p i = q (i + 32)
+    and q i = if i > 200 then i + 64 else g (i + 128)
+  in
+    g n
+  end;
+> val q = fn : int -> int
+q 1;
+> val it = 4003 : int
+q 6;
+> val it = 3381 : int
+q 7;
 > val it = 3394 : int
 
 (*) End tail-recursion.smli

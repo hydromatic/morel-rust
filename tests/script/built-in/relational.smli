@@ -61,7 +61,7 @@ DESC;
 DESC "a";
 > val it = DESC "a" : string descending
 DESC (DESC "a");
-> val it = DESC DESC "a" : string descending descending
+> val it = DESC (DESC "a") : string descending descending
 
 (* "avg" returns the mean. Its type is overloaded: the mean of int values is
  * a real; of real values, a real; of decimal values, a decimal. *)
@@ -161,7 +161,6 @@ Relational.nonEmpty (bag []);
 > val it = false : bool
 Relational.nonEmpty (bag [false]);
 > val it = true : bool
-
 Sys.plan ();
 > val it = "apply(fnValue Relational.nonEmpty, argCode constant([false]))"
 >   : string
@@ -172,7 +171,6 @@ Relational.empty (bag []);
 > val it = true : bool
 Relational.empty (bag [false]);
 > val it = false : bool
-
 Sys.plan ();
 > val it = "apply(fnValue Relational.empty, argCode constant([false]))"
 >   : string
@@ -227,7 +225,7 @@ set("mode", "validate");
 > val it = () : unit
 Sys.plan ();
 > val it =
->   "apply2(fnValue Relational.iterate, from(sink join(pat e_1, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), sink where(condition apply2(fnValue =, apply(fnValue nth:2, argCode get(name e)), constant(0)), sink collect(get(name e))))), match(v, apply(fnCode match((oldList, newList), from(sink join(pat d, exp get(name newList), sink join(pat e, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), sink where(condition apply2(fnValue =, apply(fnValue nth:2, argCode get(name e)), apply(fnValue nth:0, argCode get(name d))), sink collect(get(name e))))))), argCode get(name v))))"
+>   "apply2(fnValue Relational.iterate, from(sink join(pat e, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), sink where(condition apply2(fnValue =, apply(fnValue nth:2, argCode stack(offset 1, name e)), constant(0)), sink collect(stack(offset 1, name e))))), match(v, tailApply(fnCode match((oldList, newList), from(sink join(pat d, exp stack(offset 1, name newList), sink hashJoin(pat e_1, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), leftKey apply(fnValue nth:0, argCode stack(offset 1, name d)), rightKey apply(fnValue nth:2, argCode stack(offset 1, name e)), condition apply2(fnValue =, apply(fnValue nth:2, argCode stack(offset 1, name e)), apply(fnValue nth:0, argCode stack(offset 2, name d))), sink collect(stack(offset 1, name e)))))), argCode stack(offset 1, name v))))"
 >   : string
 set("mode", "evaluate");
 > val it = () : unit
@@ -237,7 +235,6 @@ Relational.sum (bag [1, 2, 3]);
 Sys.plan ();
 > val it = "apply(fnValue Relational.sum$int, argCode constant([1, 2, 3]))"
 >   : string
-
 Relational.sum (bag [1.0, 2.5, 3.5]);
 > val it = 7 : real
 Sys.plan ();
@@ -385,7 +382,6 @@ Relational.max (bag [1, 2, 3]);
 > val it = 3 : int
 (bag [1, 2, 3]).max ();
 > val it = 3 : int
-
 Relational.max (bag [1.0, 2.5, 3.5]);
 > val it = 3.5 : real
 Relational.max (bag ["a", "bc", "ab"]);
@@ -413,6 +409,8 @@ Relational.max (bag [INL 1, INR "a", INL 2]);
 > val it = INR "a" : (int,string) either
 Relational.max (bag [false, true]);
 > val it = true : bool
+Sys.plan ();
+> val it = "max(constant([false, true]))" : string
 
 (* `maxBy keyFn` returns the element with the greatest key. The key need not
  * be the element itself, and need not be of the same type. *)
@@ -439,6 +437,8 @@ maxBy String.size ([] : string list);
 maxBy String.size (bag [] : string bag);
 > uncaught exception Empty
 >   raised at: stdIn:1.1-1.40
+Sys.plan ();
+> val it = "maxBy(constant(String.size), constant([]))" : string
 
 Relational.min (bag [1, 2, 3]);
 > val it = 1 : int
@@ -471,6 +471,8 @@ Relational.min (bag [INL 1, INR "a", INL 2]);
 > val it = INL 1 : (int,string) either
 Relational.min (bag [false, true]);
 > val it = false : bool
+Sys.plan ();
+> val it = "min(constant([false, true]))" : string
 
 (* `minBy keyFn` returns the element with the least key. Both `john` and
  * `paul` have 4 characters; which of them is returned is not specified, and
@@ -496,18 +498,17 @@ minBy String.size ([] : string list);
 minBy String.size (bag [] : string bag);
 > uncaught exception Empty
 >   raised at: stdIn:1.1-1.40
+Sys.plan ();
+> val it = "minBy(constant(String.size), constant([]))" : string
 
 Relational.only [2];
 > val it = 2 : int
-
 Relational.only [1, 2, 3];
 > uncaught exception Size [size]
 >   raised at: stdIn:1.1-1.26
-
 Relational.only [];
 > uncaught exception Empty
 >   raised at: stdIn:1.1-1.19
-
 Sys.plan ();
 > val it = "apply(fnValue Relational.only, argCode constant([]))" : string
 

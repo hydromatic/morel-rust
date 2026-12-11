@@ -18,8 +18,8 @@
  *
  * Type inference tests.
  *
- * Generally, each test will use ':t' prefix before the expression,
- * so that Morel just infers the type, and does not execute.
+ * Generally, each test will use '>type' rather than '> val', so that
+ * Morel just infers the type, and does not execute.
  *)
 Sys.set ("lineWidth", 78);
 > val it = () : unit
@@ -154,15 +154,20 @@ Sys.set ("lineWidth", 78);
 > val it : real * real -> real
 :t fn (x, y) => x * y * 1;
 > val it : int * int -> int
-:t fn NONE => 0;
+:t
+fn NONE => 0;
 > stdIn:1.1-1.13 Warning: match nonexhaustive
 >   raised at: stdIn:1.1-1.13
 > val it : 'a option -> int
-:t fn (SOME x) => 0;
+
+:t
+fn (SOME x) => 0;
 > stdIn:1.1-1.17 Warning: match nonexhaustive
 >   raised at: stdIn:1.1-1.17
 > val it : 'a option -> int
-:t fn (SOME x) => x + 1;
+
+:t
+fn (SOME x) => x + 1;
 > stdIn:1.1-1.21 Warning: match nonexhaustive
 >   raised at: stdIn:1.1-1.21
 > val it : int option -> int
@@ -243,13 +248,14 @@ end;
 > val it : {a:int, b:bool} option option
 :t {a=1,b=true};
 > val it : {a:int, b:bool}
+:t {{a=1,b=true} replace b=false};
+> val it : {a:int, b:bool}
 
 (*) Function types
 :t fn x => x + 1;
 > val it : int -> int
 :t fn x => fn y => x + y;
 > val it : int -> int -> int
-
 :t fn x => case x of 0 => 1 | _ => 2;
 > val it : int -> int
 :t fn x => case x of 0 => "zero" | _ => "nonzero";
@@ -380,12 +386,11 @@ let val g = fn r => {r remove b} in g {a=1,b=2} end;
 > val it : {i:int list, j:int}
 :t {{i=NONE} replace i = SOME 2};
 > val it : {i:int option}
+
 (*) Incomplete record type
-(* TODO
 :t fn (e, job) => e.job = job;
 > stdIn:1.16 Error: unresolved flex record (can't tell what fields there are besides #job)
 >   raised at: stdIn:1.16
-*)
 
 (* A bare record selector cannot determine the record type either, and
  * the error position is the selector itself. *)
@@ -582,7 +587,7 @@ end;
 (*) The following should give error but currently does not.
 :t let val rec x = 1 and y = 2 in x + y end;
 > val it : int
-(*) sml-nj gives:
+(*) SML/NJ emits an error:
 (*
 stdIn:1.14-1.19 Error: fn expression required on rhs of val rec
 stdIn:1.24-1.29 Error: fn expression required on rhs of val rec
@@ -596,7 +601,7 @@ stdIn:1.33-1.38 Error: operator and operand do not agree [overload - bad instant
 (*) The following should give error but currently does not.
 :t let val rec s = "s" and t = "t" in s ^ t end;
 > val it : string
-(*) sml-nj gives:
+(*) SML/NJ emits an error:
 (*
 stdIn:1.14-1.21 Error: fn expression required on rhs of val rec
 stdIn:1.26-1.33 Error: fn expression required on rhs of val rec
@@ -639,20 +644,6 @@ end;
 > val it : int list
 :t from i in bag [1];
 > val it : int bag
-
-:t from i in (from j in bag [1]);
-> val it : int bag
-
-:t from i in (
-  from e in bag [{deptno=10}]
-  yield e.deptno)
-where i > 10
-yield i div 10;
-> val it : int bag
-
-(*
-:t from i in bag [1];
-> val it : int bag
 :t from i in (from j in bag [1]);
 > val it : int bag
 :t from i in (
@@ -661,7 +652,6 @@ yield i div 10;
 where i > 10
 yield i div 10;
 > val it : int bag
-*)
 :t from (i, j) in [("a", 1)];
 > val it : {i:string, j:int} list
 :t from (i, j) in [(1, 1), (2, 3)];
@@ -672,10 +662,8 @@ yield i div 10;
 > val it : {sum:int} list
 :t from i in [1,4,2,3,2] group {j = i mod 2, k = i div 2};
 > val it : {j:int, k:int} list
-(*
 :t from {c, a, ...} in [{a=1.0,b=true,c=3},{a=1.5,b=true,c=4}];
 > val it : {a:real, c:int} list
-*)
 :t
 from p in [{r=1.0, s="a"}]
 group p.r compute {x = p.r};
@@ -712,11 +700,6 @@ from d in [{a=1,b=true}], i in [2] yield {d} yield a;
 > val it : {count:int, i:int} list
 :t from i in bag [1] group i compute count over i;
 > val it : {count:int, i:int} bag
-
-(* TODO bag input
-:t from i in bag [1] group i compute count over i;
-> val it : {count:int, i:int} bag
-*)
 :t from (r, s) in [(1.0, "a")]
   group r compute {x = 1 + sum over size s};
 > val it : {r:real, x:int} list
@@ -740,20 +723,11 @@ from d in [{a=1,b=true}], i in [2] yield {d} yield a;
 > val it : int list
 :t from a in [1], _ in bag [true];
 > val it : int bag
-
-(*
-:t from a in [1], _ in bag [true];
-> val it : int bag
-*)
 :t from a in [1], _ = ();
 > val it : int list
 :t from a in bag [1], _ = ();
 > val it : int bag
 
-(*
-:t from a in bag [1], _ = ();
-> val it : int bag
-*)
 (* Outer joins. A 'left'/'full' join wraps the newly scanned fields in
  * 'option'; a 'right'/'full' join wraps the fields of earlier steps. *)
 :t from i in [1, 2] left join j in [i] on true;
@@ -811,6 +785,8 @@ from d in [{a=1,b=true}], i in [2] yield {d} yield a;
 > val it : int list
 :t from d in [{a=1,b=true}], i in [2] yield d;
 > val it : {a:int, b:bool} list
+:t from d in [{a=1,b=true}], i in [2] yield {d.a,d.b} yield a;
+> val it : int list
 :t from d in [{a=1,b=true}], i in [2] yield (d.b, i) yield #1 current;
 > val it : bool list
 :t from d in [{a=1,b=true}], i in [2] yield {d.a,d.b} order a;
@@ -899,16 +875,6 @@ in
 end;
 > val it : int bag
 
-(*
-:t
-let
-  val records = from r in bag [1,2]
-in
-  from r2 in records
-end;
-> val it : int bag
-*)
-
 :t
 let
   val records = from r in [{i=1,j=2}]
@@ -936,24 +902,11 @@ from s in bag ["ab","c"]
   yield j + 2;
 > val it : int bag
 
-(* TODO bag
-:t
-from s in bag ["ab","c"]
-  through j in (Bag.map String.size)
-  yield j + 2;
-> val it : int bag
-*)
-
 (*) into
 :t from d in [{a=1,b=true}] yield d.a into List.length;
 > val it : int
 :t from d in bag [{a=1,b=true}] yield d.a into Bag.length;
 > val it : int
-
-(* TODO bag
-:t from d in bag [{a=1,b=true}] yield d.a into Bag.length;
-> val it : int
-*)
 
 (*) exists, forall
 :t exists d in [{a=1,b=true}] where d.a = 0;
@@ -1271,11 +1224,9 @@ forall d in [{a=1,b=true}];
 > stdIn:1.8-1.27 Error: last step of 'forall' must be 'require'
 >   raised at: stdIn:1.8-1.27
 
-(* [MOREL-343] Same type var constrains both params to same type.
- * Morel-rust does not yet honour the shared annotation: it deduces
- * 'a * 'b -> 'a * 'b, where morel-java deduces 'a * 'a -> 'a * 'a. *)
+(*) [MOREL-343] Same type var constrains both params to same type
 fun same (x: 'a, y: 'a) = (x, y);
-> val same = fn : 'a * 'b -> 'a * 'b
+> val same = fn : 'a * 'a -> 'a * 'a
 
 (*) Same type var across params and result list
 fun foo (x: 'a list, y: 'a) = x @ [y];

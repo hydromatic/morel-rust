@@ -600,13 +600,19 @@ impl Environment {
     pub fn bind_all(&self, bindings: &[Binding]) -> Self {
         let mut env = self.clone();
         for b in bindings {
-            if b.value.is_some() {
-                env.bind(b.id.name.clone(), b.value.as_ref().unwrap());
-                // A new binding shadows any previous expression for the
-                // same name. If `bind_expr` is called separately (with
-                // the original expression), it will re-populate.
-                env.exprs.remove(&b.id.name);
+            if let Some(value) = &b.value {
+                env.bind(b.id.name.clone(), value);
+            } else {
+                // A binding whose value is not known until run time --
+                // the inner `s` of `fun f i = s i and s i = i + 1` --
+                // still shadows an outer binding of the same name, or
+                // `f` would call the outer `s`.
+                env.bindings.remove(&b.id.name);
             }
+            // A new binding shadows any previous expression for the
+            // same name. If `bind_expr` is called separately (with
+            // the original expression), it will re-populate.
+            env.exprs.remove(&b.id.name);
         }
         env
     }
@@ -1383,6 +1389,14 @@ impl Kernel {
             )
         };
         let mut result = String::new();
+        // A signature declares nothing that evaluation reports; echo
+        // it, as morel-java does.
+        if let DeclKind::Signature(sig_binds) = &resolved.decl.kind {
+            for sig_bind in sig_binds {
+                result.push_str(&sig_bind.to_string());
+                result.push('\n');
+            }
+        }
         let mut bindings = Vec::new();
         // Whether the statement declared nothing because it failed.
         let mut decl_failed = false;
@@ -1686,13 +1700,15 @@ impl Display for MorelError {
                 write!(f, "\n  raised at: {}", loc)
             }
             MorelError::Runtime2(exn, payload, loc) => {
-                // User-raised exceptions (via `raise`) don't show the
-                // built-in description: a programmer who writes
-                // `raise Bind` is reusing the exception value, not
-                // signaling the original cause.
+                // A user-raised built-in exception shows its built-in
+                // description, as in morel-java and SML/NJ:
+                // `raise Bind` prints "uncaught exception Bind
+                // [nonexhaustive binding failure]".
                 write!(f, "{}{}", UNCAUGHT_PREFIX, exn)?;
                 if let Some(msg) = payload {
                     write!(f, " [{}: {}]", exn, msg)?;
+                } else if let Some(explanation) = exn.explain() {
+                    write!(f, " [{}]", explanation)?;
                 }
                 write!(f, "\n  raised at: {}", loc)
             }

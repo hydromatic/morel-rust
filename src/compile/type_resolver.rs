@@ -1180,13 +1180,14 @@ pub struct TypeResolver {
     fn_op: Op,
     actions: Vec<(Var, Rc<dyn Action>)>,
 
-    /// Shared scope for explicit type variables within a declaration.
+    /// Scopes of explicit type variables, one per enclosing val-bind.
     ///
     /// In SML, all occurrences of `'a` in `fun f (x: 'a) (y: 'a) = ...` refer
-    /// to the same type. This map is cleared at the start of each val-bind and
-    /// accumulates the fresh unifier variables allocated for each `'a`-style
-    /// annotation so that repeated occurrences resolve to the same variable.
-    decl_type_vars: BTreeMap<String, Var>,
+    /// to the same type. Each val-bind pushes a scope, which accumulates the
+    /// fresh unifier variable allocated for each `'a`-style annotation so that
+    /// repeated occurrences resolve to the same variable; a nested val-bind
+    /// starts a scope of its own. As morel-java's `tyVarScopes`.
+    decl_type_vars: Vec<BTreeMap<String, Var>>,
 
     /// User-defined type aliases, populated from `type` declarations
     /// and `datatype` declarations.
@@ -2043,7 +2044,7 @@ impl TypeResolver {
             overload_op,
             record_op,
             fn_op,
-            decl_type_vars: BTreeMap::new(),
+            decl_type_vars: Vec::new(),
             type_aliases: HashMap::new(),
             type_checks: HashMap::new(),
             check_predicates: Rc::new(RefCell::new(HashMap::new())),
@@ -3695,13 +3696,20 @@ impl TypeResolver {
         type_: &AstType,
         v: &Var,
     ) -> AstType {
+        // Type variables written here share the innermost val-bind's scope.
+        let scope = self.decl_type_vars.pop();
         let mut converter = TypeToTermConverter {
             type_resolver: self,
             env,
             type_variables: BTreeMap::new(),
-            extra_type_vars: BTreeMap::new(),
+            extra_type_vars: scope.clone().unwrap_or_default(),
         };
-        converter.type_term(type_, &Subst::Empty, v)
+        let type2 = converter.type_term(type_, &Subst::Empty, v);
+        let extra_type_vars = converter.extra_type_vars;
+        if scope.is_some() {
+            self.decl_type_vars.push(extra_type_vars);
+        }
+        type2
     }
 
     fn deduce_type_scheme(
@@ -9227,8 +9235,11 @@ impl TypeResolver {
         term_map: &mut Vec<(String, Term)>,
         v: &Var,
     ) -> Result<ValBind, Error> {
+        self.decl_type_vars.push(BTreeMap::new());
         let pat = self.deduce_pat_type(env, &val_bind.pat, term_map, &v);
-        let expr = self.deduce_expr_type(env, &val_bind.expr, &v)?;
+        let expr = self.deduce_expr_type(env, &val_bind.expr, &v);
+        self.decl_type_vars.pop();
+        let expr = expr?;
         Ok(ValBind {
             pat,
             expr,

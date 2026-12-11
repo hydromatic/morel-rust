@@ -22,9 +22,8 @@
  *   [@@@a]  floating           (stands alone as a structure item)
  *   (** *)  doc-comment sugar  (immediately above a decl)
  *
- * All four attribute scopes plus the doc-comment sugar are parsed.
- * Attributes are otherwise inert; tests inspect the parser output via
- * Sys.parseTree.
+ * Attributes are parsed but are (for now, at least) otherwise inert;
+ * tests inspect the parser output via Sys.parseTree.
  *)
 Sys.set ("lineWidth", 78);
 > val it = () : unit
@@ -83,15 +82,6 @@ Sys.parseTree "[1, 2] [@a]";
 >   "(attributedExp (list (int_literal 1) (int_literal 2)) (attribute @a))"
 >   : string
 
-(*) Dotted attribute name on an expression.
-Sys.parseTree "1 [@foo.bar]";
-> val it = "(attributedExp (int_literal 1) (attribute @foo.bar))" : string
-
-(*) Type payload on an expression attribute.
-Sys.parseTree "1 [@a: int]";
-> val it = "(attributedExp (int_literal 1) (attribute @a : (named int)))"
->   : string
-
 (* --- Declaration-level [@@id] ----------------------------------- *)
 Sys.parseTree "val x = 1 [@@a]";
 > val it =
@@ -129,10 +119,13 @@ Sys.parseTree "[@@a] val x = 1 [@@b]";
 >   "(attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@a) (attribute @@b))"
 >   : string
 
-(*) Dotted attribute name on a declaration.
-Sys.parseTree "val x = 1 [@@deriving.show]";
-> val it =
->   "(attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@deriving.show))"
+(* --- Floating [@@@id] (stands alone) ---------------------------- *)
+Sys.parseTree "[@@@a]";
+> val it = "(floatingAttrDecl (attribute @@@a))" : string
+
+(*) With a payload.
+Sys.parseTree "[@@@warning 32]";
+> val it = "(floatingAttrDecl (attribute @@@warning (int_literal 32)))"
 >   : string
 
 (* --- Attributes on types ---------------------------------------- *)
@@ -151,29 +144,29 @@ Sys.parseTree "val x : int [@a] = 1";
 >   "(val (valBind (annotatedPat (idPat x) (attributedType (named int) (attribute @a))) (int_literal 1)))"
 >   : string
 
-(* --- Floating [@@@id] (stands alone) ---------------------------- *)
-Sys.parseTree "[@@@a]";
-> val it = "(floatingAttrDecl (attribute @@@a))" : string
-
-(*) With an expression payload.
-Sys.parseTree "[@@@warning 32]";
-> val it = "(floatingAttrDecl (attribute @@@warning (int_literal 32)))"
+(* --- Dotted attribute names ------------------------------------- *)
+Sys.parseTree "1 [@foo.bar]";
+> val it = "(attributedExp (int_literal 1) (attribute @foo.bar))" : string
+Sys.parseTree "val x = 1 [@@deriving.show]";
+> val it =
+>   "(attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@deriving.show))"
 >   : string
-
-(*) Dotted attribute name.
 Sys.parseTree "[@@@a.b.c]";
 > val it = "(floatingAttrDecl (attribute @@@a.b.c))" : string
 
-(*) Type payload: introduced by `:`, mirrors OCaml's PTyp form.
+(* --- Type payload `[@a: typ]` ----------------------------------- *)
+(* An attribute payload may be a type rather than an expression,
+ * introduced by `:`. Mirrors OCaml's PTyp payload form. *)
+Sys.parseTree "1 [@a: int]";
+> val it = "(attributedExp (int_literal 1) (attribute @a : (named int)))"
+>   : string
+Sys.parseTree "val x = 1 [@@a: int list]";
+> val it =
+>   "(attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@a : (named list (named int))))"
+>   : string
 Sys.parseTree "[@@@a: int -> string]";
 > val it =
 >   "(floatingAttrDecl (attribute @@@a : (fnType (named int) (named string))))"
->   : string
-
-(*) Type payload on a declaration attribute.
-Sys.parseTree "val x = 1 [@@a: int list]";
-> val it =
->   "(attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@a : (appType (named list) (named int))))"
 >   : string
 
 (* --- Doc-comment sugar: (** text *) ==> [@@doc "text"] ---------- *)
@@ -218,6 +211,37 @@ Sys.parseTree "(** outer (*) line\n  rest *) val x = 1";
 >   {_|
 > (attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@doc (string_literal " outer (*) line
 >   rest ")))|_} : string
+
+(* Multi-line doc comment: content (including newlines) is captured,
+ * with the leading whitespace and `*` on each continuation line
+ * stripped (matching OCaml's `ocamldoc -stars` convention: any
+ * whitespace before the asterisk is dropped along with the asterisk,
+ * but whitespace AFTER the asterisk is preserved). The two forms
+ * below use, respectively, `\n` escapes and real newlines in the
+ * source string; both produce the same parse tree.
+ *)
+Sys.parseTree "(** First line\n * Second line\n * Third line *) val x = 1";
+> val it =
+>   {_|
+> (attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@doc (string_literal " First line
+>  Second line
+>  Third line ")))|_} : string
+Sys.parseTree "(** First line
+ * Second line
+ * Third line *) val x = 1";
+> val it =
+>   {_|
+> (attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@doc (string_literal " First line
+>  Second line
+>  Third line ")))|_} : string
+
+(*) Body-on-its-own-lines style: opening `(**` on its own line.
+Sys.parseTree "(**\n * Body lines\n *) val x = 1";
+> val it =
+>   {_|
+> (attributedDecl (val (valBind (idPat x) (int_literal 1))) (attribute @@doc (string_literal "
+>  Body lines
+>  ")))|_} : string
 
 (* --- Attributes are inert: code evaluates normally -------------- *)
 val x = 1 [@@deprecated];

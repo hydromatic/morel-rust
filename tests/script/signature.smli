@@ -26,6 +26,7 @@ sig
   val lt : t * t -> bool
   val eq : t * t -> bool
 end;
+> signature ORDERED = sig type t val lt : t * t -> bool val eq : t * t -> bool end
 
 (* Signature with polymorphic type and value specifications *)
 signature STACK =
@@ -38,6 +39,7 @@ sig
   val pop : 'a stack -> 'a stack
   val top : 'a stack -> 'a
 end;
+> signature STACK = sig type 'a stack exception Empty val empty : 'a stack val isEmpty : 'a stack -> bool val push : 'a * 'a stack -> 'a stack val pop : 'a stack -> 'a stack val top : 'a stack -> 'a end
 
 (* Signature with datatype specification *)
 signature TREE =
@@ -46,6 +48,7 @@ sig
   val size : 'a tree -> int
   val height : 'a tree -> int
 end;
+> signature TREE = sig datatype 'a tree = Leaf | Node of 'a * 'a tree * 'a tree val size : 'a tree -> int val height : 'a tree -> int end
 
 (* Signature with concrete type (type alias) *)
 signature POINT =
@@ -54,6 +57,7 @@ sig
   val origin : point
   val distance : point * point -> real
 end;
+> signature POINT = sig type point = real * real val origin : point val distance : point * point -> real end
 
 (* Signature with multiple type variables *)
 signature MAP =
@@ -63,6 +67,7 @@ sig
   val insert : 'k * 'v * ('k, 'v) map -> ('k, 'v) map
   val lookup : 'k * ('k, 'v) map -> 'v option
 end;
+> signature MAP = sig type ('k, 'v) map val empty : ('k, 'v) map val insert : 'k * 'v * ('k, 'v) map -> ('k, 'v) map val lookup : 'k * ('k, 'v) map -> 'v option end
 
 (* Signature with exception carrying a value *)
 signature QUEUE =
@@ -73,6 +78,7 @@ sig
   val enqueue : 'a * 'a queue -> 'a queue
   val dequeue : 'a queue -> 'a * 'a queue
 end;
+> signature QUEUE = sig type 'a queue exception QueueError of string val empty : 'a queue val enqueue : 'a * 'a queue -> 'a queue val dequeue : 'a queue -> 'a * 'a queue end
 
 (* Multiple signatures bound together with 'and' *)
 signature EQ =
@@ -88,5 +94,7 @@ sig
   val gt : t * t -> bool
   val ge : t * t -> bool
 end;
+> signature EQ = sig type t val eq : t * t -> bool end
+> signature ORD = sig type t val lt : t * t -> bool val le : t * t -> bool val gt : t * t -> bool val ge : t * t -> bool end
 
 (*) End signature.smli

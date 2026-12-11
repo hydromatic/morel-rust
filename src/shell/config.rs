@@ -23,6 +23,7 @@ use crate::shell::prop::{Configurable, Mode, Output, Prop, PropVal};
 /// which is how the "maxUseDepth" property's NONE is written here.
 ///
 /// See also: [crate::eval::session::Config].
+#[derive(Clone)]
 pub struct Config {
     // lint: sort until '^ *}'
     pub banner: Option<bool>,

@@ -212,7 +212,7 @@ num(Foo).";
  *
  * Input graph:
  *      1 ---> 2 ---> 3
-*)
+ *)
 val program = ".decl edge(x:int, y:int)
 .decl path(x:int, y:int)
 edge(1,2).

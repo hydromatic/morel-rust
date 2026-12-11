@@ -33,7 +33,7 @@ Fail "boom";
 
 (*) 'raise' on a nullary built-in exception.
 raise Bind;
-> uncaught exception Bind
+> uncaught exception Bind [nonexhaustive binding failure]
 >   raised at: stdIn:1.1-1.11
 
 (*) A built-in operation raises in the same way; division by zero raises Div.
@@ -68,7 +68,7 @@ f 0;
 > val it = () : unit
 
 f 1;
-> uncaught exception Bind
->   raised at: stdIn:1.25-1.36
+> uncaught exception Bind [nonexhaustive binding failure]
+>   raised at: stdIn:1.25-1.35
 
 (*) End exception.smli

@@ -62,17 +62,24 @@ Sys.plan ();
 (*) val valOf : 'a option -> 'a
 Option.valOf (SOME 1);
 > val it = 1 : int
-(* SML/NJ gives:
- *  stdIn:6.1-6.18 Warning: type vars not generalized because of
- *     value restriction are instantiated to dummy types (X1,X2,...)
- *)
+(SOME 1).valOf ();
+> val it = 1 : int
+(*) SML/NJ emits an additional warning:
+(*
+stdIn:6.1-6.18 Warning: type vars not generalized because of
+   value restriction are instantiated to dummy types (X1,X2,...)
+*)
 Option.valOf NONE;
 > uncaught exception Option
 >   raised at: stdIn:1.1-1.18
+Sys.set ("inlinePassCount", 0);
+> val it = () : unit
 val noneInt = if true then NONE else SOME 0;
 > val noneInt = NONE : int option
 Sys.plan ();
 > val it = "constant([NONE])" : string
+Sys.unset "inlinePassCount";
+> val it = () : unit
 Option.valOf noneInt;
 > uncaught exception Option
 >   raised at: stdIn:1.1-1.21
@@ -95,9 +102,10 @@ Option.`join` (SOME (SOME 1));
 > val it = SOME 1 : int option
 Option.`join` (SOME noneInt);
 > val it = NONE : int option
-(* SML/NJ gives
- * stdIn:1.2-1.18 Warning: type vars not generalized because of
- *   value restriction are instantiated to dummy types (X1,X2,...)
+(*) SML/NJ emits an additional warning:
+(*
+stdIn:1.2-1.18 Warning: type vars not generalized because of
+   value restriction are instantiated to dummy types (X1,X2,...)
 *)
 Option.`join` NONE;
 > val it = NONE : 'a option

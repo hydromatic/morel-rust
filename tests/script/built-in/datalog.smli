@@ -16,10 +16,7 @@
  * language governing permissions and limitations under the
  * License.
  *
- * Phases 2-4 of the Datalog port (hydromatic/morel#323): exercises
- * `Datalog.validate`, `Datalog.translate`, and `Datalog.execute`.
- * The cases mirror those in morel-java's datalog.smli; parse error
- * messages are formatted in the same JavaCC-compatible style.
+ * Unit tests for the built-in `Datalog` structure.
  *)
 Sys.set ("lineWidth", 78);
 > val it = () : unit
@@ -281,4 +278,4 @@ Datalog.execute ".decl dept(deptno:int, dname:string, loc:string)
 > val it = "Compilation error: Input file not found: data/scott/missing.csv"
 >   : string variant
 
-(*) End built-in/datalog.smli
+(*) End datalog.smli

@@ -2766,8 +2766,9 @@ impl Action for ValDeclAction {
                     }
                     o => o,
                 };
+                let config = effective_config(r);
                 let pretty = Self::get_pretty(
-                    &r.shell.config,
+                    &config,
                     &self.constructor_arg_types,
                     &self.datatype_constructors,
                 );
@@ -2817,6 +2818,37 @@ impl Action for ValDeclAction {
             }
         }
     }
+}
+
+/// Returns the shell's configuration with the print properties that
+/// this statement has set or unset so far, whose effects are applied
+/// only after it finishes. As in morel-java, `Sys.set ("printDepth", 0)`
+/// prints its own result with the new setting.
+fn effective_config(r: &EvalEnv) -> ShellConfig {
+    let mut config = r.shell.config.clone();
+    for effect in r.pending_effects() {
+        let (name, value) = match effect {
+            Effect::SetShellProp(name, val, _) => (name, Some(val)),
+            Effect::UnsetShellProp(name) => (name, None),
+            _ => continue,
+        };
+        let field = match Prop::lookup(name) {
+            Some(Prop::LineWidth) => &mut config.line_width,
+            Some(Prop::PrintDepth) => &mut config.print_depth,
+            Some(Prop::PrintLength) => &mut config.print_length,
+            Some(Prop::RawStrings) => &mut config.raw_strings,
+            Some(Prop::StringDepth) => &mut config.string_depth,
+            _ => continue,
+        };
+        *field = match value {
+            None => None,
+            // NONE means no limit, which these fields write as -1.
+            Some(Val::Unit) => Some(-1),
+            Some(Val::Some(v)) => v.maybe_int().or(*field),
+            Some(v) => v.maybe_int().or(*field),
+        };
+    }
+    config
 }
 
 impl ValDeclAction {

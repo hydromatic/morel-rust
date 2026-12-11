@@ -359,14 +359,14 @@ Sys.unset "stringDepth";
 (* printDepth=0 means the elements would print as `#`, so tabular
  * declines and lets the classic printer render the `#`. *)
 Sys.set ("printDepth", 0);
-> val it = () : unit
+> val it = # : unit
 
 [{id=1, name="alpha"}];
 > val it = # : {id:int, name:string} list
 
 (* printDepth=1 leaves elements visible, so tabular renders. *)
 Sys.set ("printDepth", 1);
-> val it = # : unit
+> val it = () : unit
 
 [{id=1, name="alpha"}];
 > id name
@@ -635,7 +635,9 @@ f;
 > val it = fn
 >   : string -> int
 Sys.set ("lineWidth", 1);
-> val it = () : unit
+> val it =
+>   ()
+>   : unit
 1;
 > val it =
 >   1
@@ -673,9 +675,7 @@ x;
 >     list
 >     list
 Sys.set ("lineWidth", NONE);
-> val it =
->   ()
->   : unit
+> val it = () : unit
 ~1;
 > val it = ~1 : int
 x;
@@ -732,14 +732,14 @@ x;
 >       c:{d:int, e:int list,
 >           f:{g:int, h:int list, i:{j:int list}} list} list}
 Sys.set ("printDepth", 0);
-> val it = () : unit
+> val it = # : unit
 x;
 > val it = #
 >   : {a:int, b:int list,
 >       c:{d:int, e:int list,
 >           f:{g:int, h:int list, i:{j:int list}} list} list}
 Sys.set ("printDepth", NONE);
-> val it = # : unit
+> val it = () : unit
 x;
 > val it = {a=1,b=[2,3],c=[{d=4,e=[5,6],f=[{g=7,h=[8],i={j=[9]}}]}]}
 >   : {a:int, b:int list,

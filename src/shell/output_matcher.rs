@@ -717,7 +717,11 @@ fn parse_datatype_value(
     let arg_type = constructor_arg_type(name, args, &constructor);
     let arg_value = match arg_type {
         Some(t) => parse_value(sc, &t)?,
-        None => Parsed::Atom(parse_atom(sc)?),
+        // A constructor of a user-defined datatype, whose argument type
+        // is not known here: take the argument as written. The text is
+        // already whitespace-normalized, so two arguments that differ
+        // only in wrapping are the same atom.
+        None => Parsed::Atom(sc.consume_balanced()?),
     };
     Some(Parsed::Seq(vec![Parsed::Atom(constructor), arg_value]))
 }
@@ -839,7 +843,8 @@ fn datatype_equal(
     };
     let arg_type = match constructor_arg_type(name, args, &constructor) {
         Some(t) => t,
-        None => return false,
+        // The argument was taken as written; compare it so.
+        None => return ea[1] == eb[1],
     };
     values_equal(&arg_type, &ea[1], &eb[1])
 }
@@ -936,6 +941,42 @@ struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
+    /// Consumes text up to the end of the value it is in: the first
+    /// `,`, `)`, `]` or `}` that is not inside brackets or a string,
+    /// or the end of the input. Returns `None` if that is empty.
+    fn consume_balanced(&mut self) -> Option<String> {
+        let start = self.pos;
+        let mut depth = 0usize;
+        let mut in_string = false;
+        while self.pos < self.s.len() {
+            let c = self.s[self.pos];
+            if in_string {
+                if c == b'\\' {
+                    self.pos += 1;
+                } else if c == b'"' {
+                    in_string = false;
+                }
+            } else {
+                match c {
+                    b'"' => in_string = true,
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' | b',' if depth == 0 => break,
+                    b')' | b']' | b'}' => depth -= 1,
+                    _ => {}
+                }
+            }
+            self.pos += 1;
+        }
+        let text = from_utf8(&self.s[start..self.pos.min(self.s.len())])
+            .ok()?
+            .trim();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text.to_string())
+        }
+    }
+
     fn new(s: &'a str) -> Self {
         Scanner {
             s: s.as_bytes(),
@@ -1525,5 +1566,23 @@ mod tests {
                  raised at: stdIn:1.6";
         assert!(equivalent(e, e));
         assert!(!equivalent(&e.replace("1.6", "2.7"), e));
+    }
+}
+
+#[cfg(test)]
+mod datatype_tests {
+    use super::equivalent;
+
+    /// A value of a user-defined datatype may be wrapped differently.
+    #[test]
+    fn user_datatype_rewrapped() {
+        let a = "val it = CONTINUOUS_SET [POINT 0,CLOSED (1,9),POINT 10] \
+                 : int continuous_set";
+        let e = "val it = CONTINUOUS_SET [POINT 0,CLOSED (1,9),POINT 10]\n  \
+                 : int continuous_set";
+        assert!(equivalent(a, e));
+        let e2 = "val it = CONTINUOUS_SET [POINT 0,CLOSED (1,8),POINT 10]\n  \
+                  : int continuous_set";
+        assert!(!equivalent(a, e2));
     }
 }
