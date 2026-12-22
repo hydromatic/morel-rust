@@ -15,607 +15,802 @@
 // language governing permissions and limitations under the
 // License.
 
-//! Produces a parenthesized S-expression dump of an AST node.
+//! Produces a parenthesized S-expression dump of an AST node, as
+//! morel-java's `AstDumper` does.
 //!
-//! The output is intended to make tree structure (operator precedence,
-//! declaration shape, attribute attachment) easily assertable from
-//! `.smli` scripts via `Sys.parseTree`. It is not intended to be
-//! re-parsable; use the `Display` impl for that.
+//! The output makes tree structure (operator precedence, declaration
+//! shape, attribute attachment) easy to assert from `.smli` scripts via
+//! `Sys.parseTree`. It is not intended to be re-parsable; use the
+//! `Display` impl for that.
 //!
-//! Each non-leaf node is rendered as `(kind child1 child2 ...)` where
-//! `kind` is a stable lowercase tag for the node's variant. Leaves
-//! (literals, identifiers, type variables) are rendered atomically.
+//! Every node is written `(kind child ...)`, where `kind` is the name of
+//! the node's kind in morel-java (the name of its `Op`) in camel case,
+//! such as `intLiteral` or `recordSelector`, and every child is itself a
+//! node. A string or character is written as a literal, with escapes; a
+//! number as it was written; a name or label in back-ticks if it is not a
+//! plain identifier.
 
 use crate::syntax::ast::{
-    Attribute, AttributePayload, Decl, DeclKind, Expr, ExprKind, LabeledExpr,
-    Literal, LiteralKind, Match, Pat, PatField, PatKind, RangeItem, Statement,
-    StatementKind, Type, TypeKind, ValBind, check_exp_text, checks_text,
+    Attribute, AttributeKind, AttributePayload, CastKind, Decl, DeclKind, Expr,
+    ExprKind, JoinType, LabeledExpr, Literal, LiteralKind, Match, Modifier,
+    Pat, PatField, PatKind, RangeItem, Spec, SpecKind, Statement,
+    StatementKind, Step, StepKind, Type, TypeKind, ValBind,
+};
+use crate::syntax::parser::{
+    append_id, char_to_string, string_to_string, unquote_char_literal,
+    unquote_string,
 };
 
 /// Returns an S-expression dump of the statement. Wraps with
 /// `(attributedExp ...)` when the outer expression has `[@id]`
 /// attributes, or `(attributedDecl ...)` when the outer declaration
-/// has `[@@id]` attributes; attribute-less statements dump as before.
+/// has `[@@id]` attributes.
 pub fn dump(stmt: &Statement) -> String {
     let mut b = String::new();
     let has_attrs = !stmt.attributes.is_empty();
-    let wrapper = if has_attrs {
-        match &stmt.kind {
-            StatementKind::Expr(_) => "attributedExp",
-            StatementKind::Decl(_) => "attributedDecl",
-        }
-    } else {
-        ""
-    };
     if has_attrs {
-        b.push('(');
-        b.push_str(wrapper);
-        b.push(' ');
+        b.push_str(match &stmt.kind {
+            StatementKind::Expr(_) => "(attributedExp ",
+            StatementKind::Decl(_) => "(attributedDecl ",
+        });
     }
     match &stmt.kind {
-        StatementKind::Expr(e) => dump_expr_kind(&mut b, e),
-        StatementKind::Decl(d) => dump_decl_kind(&mut b, d),
+        StatementKind::Expr(e) => expr_kind(&mut b, e),
+        StatementKind::Decl(d) => decl_kind(&mut b, d),
     }
     if has_attrs {
-        for attr in &stmt.attributes {
-            b.push(' ');
-            dump_attribute(&mut b, attr);
-        }
+        attributes(&mut b, &stmt.attributes);
         b.push(')');
     }
     b
 }
 
-fn dump_expr(b: &mut String, e: &Expr) {
+/// Writes " " and then `x`, dumped by `f`.
+fn arg<T: ?Sized>(b: &mut String, x: &T, f: fn(&mut String, &T)) {
+    b.push(' ');
+    f(b, x);
+}
+
+/// Writes each of `xs`, each preceded by a space.
+fn args<T>(b: &mut String, xs: &[T], f: fn(&mut String, &T)) {
+    for x in xs {
+        arg(b, x, f);
+    }
+}
+
+/// Writes " " and a name, in back-ticks if it is not a plain identifier.
+fn name(b: &mut String, n: &str) {
+    b.push(' ');
+    append_id(b, n);
+}
+
+/// Writes `(kind)`, a node with no children.
+fn leaf(b: &mut String, kind: &str) {
+    b.push('(');
+    b.push_str(kind);
+    b.push(')');
+}
+
+/// Writes `(kind name)`.
+fn named(b: &mut String, kind: &str, n: &str) {
+    b.push('(');
+    b.push_str(kind);
+    name(b, n);
+    b.push(')');
+}
+
+/// Writes `(kind child ...)`, the children being expressions.
+fn node(b: &mut String, kind: &str, children: &[&Expr]) {
+    b.push('(');
+    b.push_str(kind);
+    for c in children {
+        arg(b, *c, expr);
+    }
+    b.push(')');
+}
+
+/// Writes " (label node)".
+fn labeled<T: ?Sized>(
+    b: &mut String,
+    label: &str,
+    x: &T,
+    f: fn(&mut String, &T),
+) {
+    b.push_str(" (");
+    append_id(b, label);
+    arg(b, x, f);
+    b.push(')');
+}
+
+fn attributes(b: &mut String, attrs: &[Attribute]) {
+    args(b, attrs, attribute);
+}
+
+fn expr(b: &mut String, e: &Expr) {
     if e.attributes.is_empty() {
-        dump_expr_kind(b, &e.kind);
+        expr_kind(b, &e.kind);
     } else {
         b.push_str("(attributedExp ");
-        dump_expr_kind(b, &e.kind);
-        for attr in &e.attributes {
-            b.push(' ');
-            dump_attribute(b, attr);
-        }
+        expr_kind(b, &e.kind);
+        attributes(b, &e.attributes);
         b.push(')');
     }
 }
 
-fn dump_expr_kind(b: &mut String, e: &ExprKind<Expr>) {
+fn expr_kind(b: &mut String, e: &ExprKind<Expr>) {
     match e {
         // lint: sort until '#}' where '##ExprKind::'
-        ExprKind::Aggregate(a, c) => infix(b, "aggregate", a, c),
-        ExprKind::AndAlso(a, c) => infix(b, "andalso", a, c),
+        ExprKind::Aggregate(a, c) => node(b, "aggregate", &[a, c]),
+        ExprKind::AndAlso(a, c) => node(b, "andalso", &[a, c]),
         ExprKind::Annotated(e, t) => {
-            b.push_str("(annotatedExp ");
-            dump_expr(b, e);
-            b.push(' ');
-            dump_type(b, t);
+            b.push_str("(annotatedExp");
+            arg(b, e.as_ref(), expr);
+            arg(b, t.as_ref(), type_);
             b.push(')');
         }
-        ExprKind::Append(a, c) => infix(b, "append", a, c),
-        ExprKind::Apply(a, c) => infix(b, "apply", a, c),
-        ExprKind::Caret(a, c) => infix(b, "caret", a, c),
-        ExprKind::Case(scrutinee, arms) => {
-            b.push_str("(case ");
-            dump_expr(b, scrutinee);
-            for m in arms {
-                b.push(' ');
-                dump_match(b, m);
-            }
+        ExprKind::Append(a, c) => node(b, "at", &[a, c]),
+        ExprKind::Apply(a, c) => node(b, "apply", &[a, c]),
+        ExprKind::Caret(a, c) => node(b, "caret", &[a, c]),
+        ExprKind::Case(e, arms) => {
+            b.push_str("(case");
+            arg(b, e.as_ref(), expr);
+            args(b, arms, match_);
             b.push(')');
         }
         ExprKind::Cast(kind, e, t) => {
-            b.push_str("(cast ");
-            b.push_str(&kind.to_string());
-            b.push(' ');
-            dump_expr(b, e);
-            b.push(' ');
-            dump_type(b, t);
+            b.push_str(match kind {
+                CastKind::As => "(as",
+                CastKind::AsOpt => "(asOpt",
+            });
+            arg(b, e.as_ref(), expr);
+            arg(b, t.as_ref(), type_);
             b.push(')');
         }
         ExprKind::Check(e, checks) => {
-            b.push_str("(check_exp ");
-            b.push_str(&check_exp_text(e, checks));
+            b.push_str("(checkExp");
+            arg(b, e.as_ref(), expr);
+            args(b, checks, expr);
             b.push(')');
         }
-        ExprKind::Compose(a, c) => infix(b, "compose", a, c),
-        ExprKind::Cons(a, c) => infix(b, "cons", a, c),
-        ExprKind::Current => b.push_str("current"),
-        ExprKind::Div(a, c) => infix(b, "div", a, c),
-        ExprKind::Divide(a, c) => infix(b, "divide", a, c),
-        ExprKind::Elem(a, c) => infix(b, "elem", a, c),
-        ExprKind::Elements => b.push_str("elements"),
-        ExprKind::Equal(a, c) => infix(b, "equal", a, c),
-        ExprKind::Exists(_) => dump_query(b, "exists", e),
+        ExprKind::Compose(a, c) => node(b, "compose", &[a, c]),
+        ExprKind::Cons(a, c) => node(b, "cons", &[a, c]),
+        ExprKind::Current => leaf(b, "current"),
+        ExprKind::Div(a, c) => node(b, "div", &[a, c]),
+        ExprKind::Divide(a, c) => node(b, "divide", &[a, c]),
+        ExprKind::Elem(a, c) => node(b, "elem", &[a, c]),
+        ExprKind::Elements => leaf(b, "elements"),
+        ExprKind::Equal(a, c) => node(b, "eq", &[a, c]),
+        ExprKind::Exists(steps) => query(b, "exists", steps),
         ExprKind::Fn(arms) => {
             b.push_str("(fn");
-            for m in arms {
-                b.push(' ');
-                dump_match(b, m);
-            }
+            args(b, arms, match_);
             b.push(')');
         }
-        ExprKind::Forall(_) => dump_query(b, "forall", e),
-        ExprKind::From(_) => dump_query(b, "from", e),
-        ExprKind::GreaterThan(a, c) => infix(b, "greaterThan", a, c),
-        ExprKind::GreaterThanOrEqual(a, c) => {
-            infix(b, "greaterThanOrEqual", a, c)
-        }
-        ExprKind::Identifier(name) => {
-            b.push_str("(id ");
-            b.push_str(name);
-            b.push(')');
-        }
-        ExprKind::If(cond, then_, else_) => {
-            b.push_str("(if ");
-            dump_expr(b, cond);
-            b.push(' ');
-            dump_expr(b, then_);
-            b.push(' ');
-            dump_expr(b, else_);
-            b.push(')');
-        }
-        ExprKind::Implies(a, c) => infix(b, "implies", a, c),
-        ExprKind::LessThan(a, c) => infix(b, "lessThan", a, c),
-        ExprKind::LessThanOrEqual(a, c) => infix(b, "lessThanOrEqual", a, c),
-        ExprKind::Let(decls, body) => {
+        ExprKind::Forall(steps) => query(b, "forall", steps),
+        ExprKind::From(steps) => query(b, "from", steps),
+        ExprKind::GreaterThan(a, c) => node(b, "gt", &[a, c]),
+        ExprKind::GreaterThanOrEqual(a, c) => node(b, "ge", &[a, c]),
+        ExprKind::Identifier(n) => named(b, "id", n),
+        ExprKind::If(c, t, e) => node(b, "if", &[c, t, e]),
+        ExprKind::Implies(a, c) => node(b, "implies", &[a, c]),
+        ExprKind::LessThan(a, c) => node(b, "lt", &[a, c]),
+        ExprKind::LessThanOrEqual(a, c) => node(b, "le", &[a, c]),
+        ExprKind::Let(decls, e) => {
             b.push_str("(let");
-            for d in decls {
-                b.push(' ');
-                dump_decl(b, d);
-            }
-            b.push(' ');
-            dump_expr(b, body);
+            args(b, decls, decl);
+            arg(b, e.as_ref(), expr);
             b.push(')');
         }
-        ExprKind::List(args) => list(b, "list", args.iter(), dump_expr),
-        ExprKind::Literal(lit) => dump_literal(b, lit),
-        ExprKind::Minus(a, c) => infix(b, "minus", a, c),
-        ExprKind::Mod(a, c) => infix(b, "mod", a, c),
-        ExprKind::Negate(a) => prefix(b, "negate", a),
-        ExprKind::NotElem(a, c) => infix(b, "notElem", a, c),
-        ExprKind::NotEqual(a, c) => infix(b, "notEqual", a, c),
-        ExprKind::OpSection(name) => {
-            b.push_str("(opSection ");
-            b.push_str(name);
+        ExprKind::List(xs) => {
+            b.push_str("(list");
+            args(b, xs, expr);
             b.push(')');
         }
-        ExprKind::OrElse(a, c) => infix(b, "orelse", a, c),
-        ExprKind::Ordinal => b.push_str("ordinal"),
-        ExprKind::Plus(a, c) => infix(b, "plus", a, c),
-        ExprKind::Raise(e) => prefix(b, "raise", e),
+        ExprKind::Literal(lit) => literal(b, lit, ""),
+        ExprKind::Minus(a, c) => node(b, "minus", &[a, c]),
+        ExprKind::Mod(a, c) => node(b, "mod", &[a, c]),
+        ExprKind::Negate(a) => node(b, "negate", &[a]),
+        ExprKind::NotElem(a, c) => node(b, "notElem", &[a, c]),
+        ExprKind::NotEqual(a, c) => node(b, "ne", &[a, c]),
+        ExprKind::OpSection(n) => named(b, "opSection", n),
+        ExprKind::OrElse(a, c) => node(b, "orelse", &[a, c]),
+        ExprKind::Ordinal => leaf(b, "ordinal"),
+        ExprKind::Plus(a, c) => node(b, "plus", &[a, c]),
+        ExprKind::Raise(e) => node(b, "raise", &[e]),
         ExprKind::RangeList(items) => {
             b.push_str("(rangeList");
-            for item in items {
-                b.push(' ');
-                match item {
-                    RangeItem::Point(e) => prefix(b, "point", e),
-                    RangeItem::Closed(lo, hi) => infix(b, "closed", lo, hi),
-                    RangeItem::ClosedOpen(lo, hi) => {
-                        infix(b, "closedOpen", lo, hi)
-                    }
-                    RangeItem::OpenClosed(lo, hi) => {
-                        infix(b, "openClosed", lo, hi)
-                    }
-                    RangeItem::Open(lo, hi) => infix(b, "open", lo, hi),
-                    RangeItem::AtLeast(e) => prefix(b, "atLeast", e),
-                    RangeItem::GreaterThan(e) => prefix(b, "greaterThan", e),
-                    RangeItem::AtMost(e) => prefix(b, "atMost", e),
-                    RangeItem::LessThan(e) => prefix(b, "lessThan", e),
-                    RangeItem::All => b.push_str("all"),
-                }
-            }
+            args(b, items, range_item);
             b.push(')');
         }
-        ExprKind::Record(base, fields, _) => {
+        ExprKind::Record(base, fields, modifiers) => {
             b.push_str("(record");
             if let Some(base) = base {
-                b.push_str(" (with ");
-                dump_expr(b, base);
-                b.push(')');
+                arg(b, base.as_ref(), expr);
             }
+            args(b, fields, labeled_expr);
+            args(b, modifiers, modifier);
+            b.push(')');
+        }
+        ExprKind::RecordSelector(n) => named(b, "recordSelector", n),
+        ExprKind::SafeRecordSelector(n) => {
+            b.push_str("(recordSelector");
+            name(b, n);
+            b.push_str(" safe)");
+        }
+        ExprKind::Times(a, c) => node(b, "times", &[a, c]),
+        ExprKind::Tuple(xs) => {
+            b.push_str("(tuple");
+            args(b, xs, expr);
+            b.push(')');
+        }
+        ExprKind::TypeString(e) => node(b, "typeString", &[e]),
+    }
+}
+
+fn range_item(b: &mut String, item: &RangeItem) {
+    let (kind, lo, hi): (&str, Option<&Expr>, Option<&Expr>) = match item {
+        RangeItem::All => ("all", None, None),
+        RangeItem::AtLeast(e) => ("atLeast", Some(e), None),
+        RangeItem::AtMost(e) => ("atMost", Some(e), None),
+        RangeItem::Closed(lo, hi) => ("closed", Some(lo), Some(hi)),
+        RangeItem::ClosedOpen(lo, hi) => ("closedOpen", Some(lo), Some(hi)),
+        RangeItem::GreaterThan(e) => ("greaterThan", Some(e), None),
+        RangeItem::LessThan(e) => ("lessThan", Some(e), None),
+        RangeItem::Open(lo, hi) => ("open", Some(lo), Some(hi)),
+        RangeItem::OpenClosed(lo, hi) => ("openClosed", Some(lo), Some(hi)),
+        RangeItem::Point(e) => ("point", Some(e), None),
+    };
+    b.push_str("(rangeListItem ");
+    b.push_str(kind);
+    for e in [lo, hi].into_iter().flatten() {
+        arg(b, e, expr);
+    }
+    b.push(')');
+}
+
+fn labeled_expr(b: &mut String, f: &LabeledExpr) {
+    // A field written "{x}" has no label of its own; it is "x".
+    let label = match &f.label {
+        Some(label) => label.name.clone(),
+        None => f.expr.implicit_label_opt().unwrap_or_else(|| "_".into()),
+    };
+    // `labeled` writes a leading space, which `args` has written already.
+    b.pop();
+    labeled(b, &label, &f.expr, expr);
+}
+
+fn modifier(b: &mut String, m: &Modifier) {
+    // All of the modifier's keywords, not the first: "extend" and
+    // "extend or skip" are different modifiers, and so are "replace"
+    // and "replace lenient all".
+    match m {
+        Modifier::Assign(verb, lenient, fields) => {
+            b.push_str("(assignModifier ");
+            b.push_str(&verb.verbs(*lenient));
             for f in fields {
                 b.push(' ');
-                dump_labeled_expr(b, f);
+                labeled_expr(b, f);
             }
-            b.push(')');
         }
-        ExprKind::RecordSelector(name) => {
-            b.push_str("(recordSelector ");
-            b.push_str(name);
-            b.push(')');
+        Modifier::All(verb, lenient, e) => {
+            b.push_str("(allModifier ");
+            b.push_str(&verb.verbs(*lenient));
+            b.push_str(" all");
+            arg(b, e.as_ref(), expr);
         }
-        ExprKind::SafeRecordSelector(name) => {
-            b.push_str("(safeRecordSelector ");
-            b.push_str(name);
-            b.push(')');
+        Modifier::Remove(verb, labels) => {
+            b.push_str("(removeModifier ");
+            b.push_str(&verb.verbs(false));
+            for l in labels {
+                name(b, &l.name);
+            }
         }
-        ExprKind::Times(a, c) => infix(b, "times", a, c),
-        ExprKind::Tuple(args) => list(b, "tuple", args.iter(), dump_expr),
-        ExprKind::TypeString(e) => prefix(b, "type_string", e),
+        Modifier::Rename(pairs) => {
+            b.push_str("(renameModifier rename");
+            for (to, from) in pairs {
+                b.push_str(" (");
+                append_id(b, &to.name);
+                name(b, &from.name);
+                b.push(')');
+            }
+        }
     }
+    b.push(')');
 }
 
-/// Renders a query expression (`from`, `exists`, `forall`) by falling
-/// back to the unparsed source text. The inner step list is not
-/// enumerated by the dumper.
-fn dump_query(b: &mut String, kind: &str, e: &ExprKind<Expr>) {
+fn query(b: &mut String, kind: &str, steps: &[Step]) {
     b.push('(');
     b.push_str(kind);
-    b.push(' ');
-    b.push_str(&format!("{}", e));
+    args(b, steps, step);
     b.push(')');
 }
 
-fn dump_literal(b: &mut String, lit: &Literal) {
-    match &lit.kind {
-        // lint: sort until '#}' where '##LiteralKind::'
-        LiteralKind::Bool(v) => {
-            b.push_str("(bool_literal ");
-            b.push_str(if *v { "true" } else { "false" });
-            b.push(')');
-        }
-        LiteralKind::Char(s) => {
-            // `s` is the source form including `#"..."`.
-            b.push_str("(char_literal ");
-            b.push_str(s);
-            b.push(')');
-        }
-        LiteralKind::Fn(f) => {
-            b.push_str("(fn_literal ");
-            b.push_str(&format!("{:?}", f));
-            b.push(')');
-        }
-        LiteralKind::Int(s) => {
-            b.push_str("(int_literal ");
-            b.push_str(s);
-            b.push(')');
-        }
-        LiteralKind::Real(s) => {
-            b.push_str("(real_literal ");
-            b.push_str(s);
-            b.push(')');
-        }
-        LiteralKind::String(s) => {
-            // `s` is the source form including the surrounding double quotes.
-            b.push_str("(string_literal ");
-            b.push_str(s);
-            b.push(')');
-        }
-        LiteralKind::Unit => b.push_str("(unit_literal)"),
-        LiteralKind::Word(s) => {
-            b.push_str("(word_literal ");
-            b.push_str(s);
-            b.push(')');
-        }
-    }
-}
-
-fn dump_match(b: &mut String, m: &Match) {
-    b.push_str("(match ");
-    dump_pat(b, &m.pat);
-    b.push(' ');
-    dump_expr(b, &m.expr);
-    b.push(')');
-}
-
-fn dump_labeled_expr(b: &mut String, f: &LabeledExpr) {
-    match &f.label {
-        Some(label) => {
-            b.push('(');
-            b.push_str(&label.name);
-            b.push(' ');
-            dump_expr(b, &f.expr);
-            b.push(')');
-        }
-        None => dump_expr(b, &f.expr),
-    }
-}
-
-fn dump_pat(b: &mut String, p: &Pat) {
-    match &p.kind {
-        // lint: sort until '#}' where '##PatKind::'
-        PatKind::Annotated(pat, ty) => {
-            b.push_str("(annotatedPat ");
-            dump_pat(b, pat);
-            b.push(' ');
-            dump_type(b, ty);
-            b.push(')');
-        }
-        PatKind::As(name, inner) => {
-            b.push_str("(asPat ");
-            b.push_str(name);
-            b.push(' ');
-            dump_pat(b, inner);
-            b.push(')');
-        }
-        PatKind::Cons(head, tail) => {
-            b.push_str("(consPat ");
-            dump_pat(b, head);
-            b.push(' ');
-            dump_pat(b, tail);
-            b.push(')');
-        }
-        PatKind::Constructor(name, arg) => {
-            b.push_str("(conPat ");
-            b.push_str(name);
-            if let Some(arg) = arg {
+fn step(b: &mut String, s: &Step) {
+    match &s.kind {
+        // lint: sort until '#}' where '##StepKind::'
+        StepKind::Compute(e) => node(b, "compute", &[e]),
+        StepKind::Distinct => leaf(b, "distinct"),
+        StepKind::Except(distinct, xs) => set_step(b, "except", *distinct, xs),
+        StepKind::Group(binder, key, agg) => {
+            b.push_str("(group");
+            if let Some(binder) = binder {
                 b.push(' ');
-                dump_pat(b, arg);
+                named(b, "id", binder);
+            }
+            arg(b, key.as_ref(), expr);
+            if let Some(agg) = agg {
+                arg(b, agg.as_ref(), expr);
             }
             b.push(')');
         }
-        PatKind::Identifier(name) => {
-            b.push_str("(idPat ");
-            b.push_str(name);
+        StepKind::Intersect(distinct, xs) => {
+            set_step(b, "intersect", *distinct, xs)
+        }
+        StepKind::Into(e) => node(b, "into", &[e]),
+        StepKind::Order(e) => node(b, "order", &[e]),
+        StepKind::Require(e) => node(b, "require", &[e]),
+        StepKind::Scan(join, p, e, cond) => {
+            b.push_str(match join {
+                JoinType::Inner => "(scan",
+                JoinType::Left => "(leftJoin",
+                JoinType::Right => "(rightJoin",
+                JoinType::Full => "(fullJoin",
+            });
+            arg(b, p.as_ref(), pat);
+            arg(b, e.as_ref(), expr);
+            if let Some(cond) = cond {
+                arg(b, cond.as_ref(), expr);
+            }
             b.push(')');
         }
-        PatKind::List(pats) => list(b, "listPat", pats.iter(), dump_pat),
-        PatKind::Literal(lit) => {
-            b.push_str("(litPat ");
-            dump_literal(b, lit);
+        StepKind::ScanEq(p, e) => {
+            b.push_str("(scan");
+            arg(b, p.as_ref(), pat);
+            b.push(' ');
+            node(b, "fromEq", &[e]);
             b.push(')');
         }
+        StepKind::ScanExtent(p) => {
+            b.push_str("(scan");
+            arg(b, p.as_ref(), pat);
+            b.push(')');
+        }
+        StepKind::Skip(e) => node(b, "skip", &[e]),
+        StepKind::Take(e) => node(b, "take", &[e]),
+        StepKind::Through(p, e) => {
+            b.push_str("(through");
+            arg(b, p.as_ref(), pat);
+            arg(b, e.as_ref(), expr);
+            b.push(')');
+        }
+        StepKind::Union(distinct, xs) => set_step(b, "union", *distinct, xs),
+        StepKind::Unorder => leaf(b, "unorder"),
+        StepKind::Where(e) => node(b, "where", &[e]),
+        StepKind::Yield(binder, e) => yield_(b, "yield", binder, e),
+        StepKind::YieldAll(binder, e) => yield_(b, "yieldAll", binder, e),
+    }
+}
+
+fn set_step(b: &mut String, kind: &str, distinct: bool, xs: &[Expr]) {
+    b.push('(');
+    b.push_str(kind);
+    if distinct {
+        b.push_str(" distinct");
+    }
+    args(b, xs, expr);
+    b.push(')');
+}
+
+fn yield_(b: &mut String, kind: &str, binder: &Option<String>, e: &Expr) {
+    b.push('(');
+    b.push_str(kind);
+    if let Some(binder) = binder {
+        b.push(' ');
+        named(b, "id", binder);
+    }
+    arg(b, e, expr);
+    b.push(')');
+}
+
+/// Writes a literal; `suffix` is "Pat" for a literal pattern.
+fn literal(b: &mut String, lit: &Literal, suffix: &str) {
+    let (kind, text) = match &lit.kind {
+        // lint: sort until '#}' where '##LiteralKind::'
+        LiteralKind::Bool(v) => {
+            // morel-java's parser makes an identifier of `true` and
+            // `false`.
+            let n = if *v { "true" } else { "false" };
+            if suffix.is_empty() {
+                named(b, "id", n);
+            } else {
+                named(b, "idPat", n);
+            }
+            return;
+        }
+        LiteralKind::Char(s) => {
+            // A character literal that is not valid, such as `#"ab"`,
+            // is an error only later; write what it holds.
+            let inner = match unquote_char_literal(s) {
+                Ok(c) => char_to_string(c),
+                Err(_) => string_to_string(
+                    &unquote_string(&s[1..]).unwrap_or_default(),
+                ),
+            };
+            ("charLiteral", format!("#\"{}\"", inner))
+        }
+        LiteralKind::Fn(f) => ("fnLiteral", format!("{:?}", f)),
+        LiteralKind::Int(s) => ("intLiteral", s.to_string()),
+        LiteralKind::Real(s) => ("realLiteral", s.to_string()),
+        LiteralKind::String(s) => {
+            let v = unquote_string(s).unwrap_or_default();
+            ("stringLiteral", format!("\"{}\"", string_to_string(&v)))
+        }
+        LiteralKind::Unit => ("unitLiteral", String::new()),
+        LiteralKind::Word(s) => ("wordLiteral", s.to_string()),
+    };
+    b.push('(');
+    b.push_str(kind);
+    b.push_str(suffix);
+    if !text.is_empty() {
+        b.push(' ');
+        b.push_str(&text);
+    }
+    b.push(')');
+}
+
+fn match_(b: &mut String, m: &Match) {
+    b.push_str("(match");
+    arg(b, &m.pat, pat);
+    arg(b, &m.expr, expr);
+    b.push(')');
+}
+
+fn pat(b: &mut String, p: &Pat) {
+    match &p.kind {
+        // lint: sort until '#}' where '##PatKind::'
+        PatKind::Annotated(p, t) => {
+            b.push_str("(annotatedPat");
+            arg(b, p.as_ref(), pat);
+            arg(b, t.as_ref(), type_);
+            b.push(')');
+        }
+        PatKind::As(n, p) => {
+            b.push_str("(asPat ");
+            named(b, "idPat", n);
+            arg(b, p.as_ref(), pat);
+            b.push(')');
+        }
+        PatKind::Cons(h, t) => {
+            b.push_str("(consPat");
+            arg(b, h.as_ref(), pat);
+            arg(b, t.as_ref(), pat);
+            b.push(')');
+        }
+        PatKind::Constructor(n, None) => {
+            b.push_str("(con0Pat ");
+            named(b, "id", n);
+            b.push(')');
+        }
+        PatKind::Constructor(n, Some(p)) => {
+            b.push_str("(conPat ");
+            named(b, "id", n);
+            arg(b, p.as_ref(), pat);
+            b.push(')');
+        }
+        PatKind::Identifier(n) => named(b, "idPat", n),
+        PatKind::List(ps) => {
+            b.push_str("(listPat");
+            args(b, ps, pat);
+            b.push(')');
+        }
+        PatKind::Literal(lit) => literal(b, lit, "Pat"),
         PatKind::Record(fields, ellipsis) => {
             b.push_str("(recordPat");
+            for f in fields {
+                match f {
+                    PatField::Labeled(_, label, p) => labeled(b, label, p, pat),
+                    PatField::Anonymous(_, p) => {
+                        let label = match &p.kind {
+                            PatKind::Identifier(n) => n.clone(),
+                            PatKind::Annotated(p, _) => match &p.kind {
+                                PatKind::Identifier(n) => n.clone(),
+                                _ => "_".into(),
+                            },
+                            _ => "_".into(),
+                        };
+                        labeled(b, &label, p, pat);
+                    }
+                }
+            }
             if *ellipsis {
                 b.push_str(" ...");
             }
-            for f in fields {
-                b.push(' ');
-                match f {
-                    PatField::Labeled(_, name, pat) => {
-                        b.push('(');
-                        b.push_str(name);
-                        b.push(' ');
-                        dump_pat(b, pat);
-                        b.push(')');
-                    }
-                    PatField::Anonymous(_, pat) => dump_pat(b, pat),
-                }
-            }
             b.push(')');
         }
-        PatKind::Tuple(pats) => list(b, "tuplePat", pats.iter(), dump_pat),
-        PatKind::Wildcard => b.push_str("wildcard"),
-    }
-}
-
-fn dump_type(b: &mut String, t: &Type) {
-    if !t.attributes.is_empty() {
-        b.push_str("(attributedType ");
-        dump_type_kind(b, t);
-        for attr in &t.attributes {
-            b.push(' ');
-            dump_attribute(b, attr);
+        PatKind::Tuple(ps) => {
+            b.push_str("(tuplePat");
+            args(b, ps, pat);
+            b.push(')');
         }
-        b.push(')');
-        return;
+        PatKind::Wildcard => leaf(b, "wildcardPat"),
     }
-    dump_type_kind(b, t);
 }
 
-fn dump_type_kind(b: &mut String, t: &Type) {
-    match &t.kind {
+fn type_(b: &mut String, t: &Type) {
+    if t.attributes.is_empty() {
+        type_kind(b, &t.kind);
+    } else {
+        b.push_str("(attributedType ");
+        type_kind(b, &t.kind);
+        attributes(b, &t.attributes);
+        b.push(')');
+    }
+}
+
+fn type_kind(b: &mut String, t: &TypeKind) {
+    match t {
         // lint: sort until '#}' where '##TypeKind::'
-        TypeKind::App(args, head) => {
+        TypeKind::App(targs, head) => {
             // A named type applied to arguments, `int list` or
-            // `(int, string) either`, is dumped as morel-java dumps it:
-            // `(named list (named int))`.
-            if let TypeKind::Id(name) = &head.kind {
-                b.push_str("(named ");
-                b.push_str(name);
-                for a in args {
-                    if let TypeKind::Composite(ts) = &a.kind {
-                        for t in ts {
-                            b.push(' ');
-                            dump_type(b, t);
-                        }
-                    } else {
-                        b.push(' ');
-                        dump_type(b, a);
-                    }
-                }
-            } else {
-                b.push_str("(appType ");
-                dump_type(b, head);
-                for a in args {
-                    b.push(' ');
-                    dump_type(b, a);
+            // `(int, string) either`.
+            b.push_str("(namedType");
+            match &head.kind {
+                TypeKind::Id(n) | TypeKind::Con(n) => name(b, n),
+                _ => arg(b, head.as_ref(), type_),
+            }
+            for a in targs {
+                if let TypeKind::Composite(ts) = &a.kind {
+                    args(b, ts, type_);
+                } else {
+                    arg(b, a, type_);
                 }
             }
             b.push(')');
         }
         TypeKind::Checked(t, checks) => {
-            // A condition is written as it was written, not as a tree:
-            // it is an expression, and its shape is not what a reader of
-            // the type is being shown.
-            b.push_str("(checked_type ");
-            b.push_str(&format!("{}", t));
-            b.push_str(&checks_text(checks));
+            b.push_str("(checkedType");
+            arg(b, t.as_ref(), type_);
+            args(b, checks, expr);
             b.push(')');
         }
-        TypeKind::Composite(ts) => list(b, "composite", ts.iter(), dump_type),
-        TypeKind::Con(name) => {
-            b.push_str("(con ");
-            b.push_str(name);
+        TypeKind::Composite(ts) => {
+            b.push_str("(compositeType");
+            args(b, ts, type_);
             b.push(')');
         }
+        TypeKind::Con(n) | TypeKind::Id(n) => named(b, "namedType", n),
         TypeKind::Expression(e) => {
-            b.push_str("(exprType ");
-            dump_expr(b, e);
+            b.push_str("(expressionType");
+            arg(b, e.as_ref(), expr);
             b.push(')');
         }
         TypeKind::Fn(p, r) => {
-            b.push_str("(fnType ");
-            dump_type(b, p);
-            b.push(' ');
-            dump_type(b, r);
-            b.push(')');
-        }
-        TypeKind::Id(name) => {
-            b.push_str("(named ");
-            b.push_str(name);
+            b.push_str("(functionType");
+            arg(b, p.as_ref(), type_);
+            arg(b, r.as_ref(), type_);
             b.push(')');
         }
         TypeKind::Record(fields) => {
             b.push_str("(recordType");
             for f in fields {
-                b.push(' ');
-                b.push('(');
-                b.push_str(&f.label.name);
-                b.push(' ');
-                dump_type(b, &f.type_);
-                b.push(')');
+                labeled(b, &f.label.name, &f.type_, type_);
             }
             b.push(')');
         }
-        TypeKind::Tuple(ts) => list(b, "tupleType", ts.iter(), dump_type),
-        TypeKind::Unit => b.push_str("(unitType)"),
-        TypeKind::Var(name) => {
+        TypeKind::Tuple(ts) => {
+            b.push_str("(tupleType");
+            args(b, ts, type_);
+            b.push(')');
+        }
+        TypeKind::Unit => named(b, "namedType", "unit"),
+        TypeKind::Var(n) => {
             b.push_str("(tyVar ");
-            b.push_str(name);
+            b.push_str(n);
             b.push(')');
         }
     }
 }
 
-fn dump_decl(b: &mut String, d: &Decl) {
-    dump_decl_kind(b, &d.kind);
+// Takes `&String`, not `&str`, so that `args` can apply it to the
+// `Vec<String>` of type variables that a declaration holds.
+#[allow(clippy::ptr_arg)]
+fn ty_var(b: &mut String, n: &String) {
+    b.push_str("(tyVar ");
+    b.push_str(n);
+    b.push(')');
 }
 
-fn dump_attribute(b: &mut String, attr: &Attribute) {
+fn id(b: &mut String, n: &str) {
+    named(b, "id", n);
+}
+
+fn attribute(b: &mut String, a: &Attribute) {
     b.push_str("(attribute ");
-    b.push_str(attr.kind.prefix());
-    b.push_str(&attr.name);
-    if let Some(payload) = &attr.payload {
-        match payload {
-            AttributePayload::Expr(e) => {
-                b.push(' ');
-                dump_expr(b, e);
-            }
-            AttributePayload::Type(t) => {
-                b.push_str(" : ");
-                dump_type(b, t);
-            }
-        }
+    b.push_str(match a.kind {
+        AttributeKind::Exp => "@",
+        AttributeKind::Decl => "@@",
+        AttributeKind::Floating => "@@@",
+    });
+    b.push_str(&a.name);
+    match &a.payload {
+        Some(AttributePayload::Expr(e)) => arg(b, e.as_ref(), expr),
+        Some(AttributePayload::Type(t)) => arg(b, t.as_ref(), type_),
+        None => {}
     }
     b.push(')');
 }
 
-fn dump_decl_kind(b: &mut String, d: &DeclKind) {
+fn decl(b: &mut String, d: &Decl) {
+    decl_kind(b, &d.kind);
+}
+
+fn decl_kind(b: &mut String, d: &DeclKind) {
     match d {
         // lint: sort until '#}' where '##DeclKind::'
-        DeclKind::Datatype(_) => dump_decl_source(b, "datatype", d),
-        DeclKind::FloatingAttr(attr) => {
-            b.push_str("(floatingAttrDecl ");
-            dump_attribute(b, attr);
+        DeclKind::Datatype(binds) => {
+            b.push_str("(datatypeDecl");
+            for d in binds {
+                b.push_str(" (datatypeBind");
+                args(b, &d.type_vars, ty_var);
+                b.push(' ');
+                id(b, &d.name);
+                for c in &d.constructors {
+                    ty_con(b, &c.name, c.type_.as_ref());
+                }
+                b.push(')');
+            }
             b.push(')');
         }
-        DeclKind::Fun(funs) => {
-            // Render as `(funBind (funMatch name ...))`: the name lives
-            // on `FunBind` in the AST (every match in a funBind shares
-            // it), but the dump form attaches it to each `funMatch`.
-            b.push_str("(fun");
-            for fb in funs {
-                b.push(' ');
-                b.push_str("(funBind");
+        DeclKind::FloatingAttr(a) => {
+            b.push_str("(floatingAttrDecl");
+            arg(b, a, attribute);
+            b.push(')');
+        }
+        DeclKind::Fun(binds) => {
+            b.push_str("(funDecl");
+            for fb in binds {
+                b.push_str(" (funBind");
                 for fm in &fb.matches {
-                    b.push(' ');
-                    b.push_str("(funMatch ");
-                    b.push_str(&fb.name);
-                    for p in &fm.pats {
-                        b.push(' ');
-                        dump_pat(b, p);
-                    }
+                    b.push_str(" (funMatch");
+                    name(b, &fb.name);
+                    args(b, &fm.pats, pat);
                     if let Some(t) = &fm.type_ {
-                        b.push(' ');
-                        dump_type(b, t);
+                        arg(b, t.as_ref(), type_);
                     }
-                    b.push(' ');
-                    dump_expr(b, &fm.expr);
+                    arg(b, &fm.expr, expr);
                     b.push(')');
                 }
                 b.push(')');
             }
             b.push(')');
         }
-        DeclKind::Over(name) => {
-            b.push_str("(over ");
-            b.push_str(name);
+        DeclKind::Over(n) => {
+            b.push_str("(overDecl ");
+            named(b, "idPat", n);
             b.push(')');
         }
-        DeclKind::Signature(_) => dump_decl_source(b, "signature_decl", d),
-        DeclKind::Type(_) => dump_decl_source(b, "type_decl", d),
-        DeclKind::Val(rec, inst, binds) => {
-            b.push_str("(val");
-            if *rec {
-                b.push_str(" rec");
+        DeclKind::Signature(binds) => {
+            b.push_str("(signatureDecl");
+            for sb in binds {
+                b.push_str(" (signatureBind ");
+                id(b, &sb.name);
+                args(b, &sb.specs, spec);
+                b.push(')');
             }
-            if *inst {
-                b.push_str(" inst");
-            }
-            for vb in binds {
+            b.push(')');
+        }
+        DeclKind::Type(binds) => {
+            b.push_str("(typeDecl");
+            for t in binds {
+                b.push_str(" (typeBind");
+                args(b, &t.type_vars, ty_var);
                 b.push(' ');
-                dump_val_bind(b, vb);
+                id(b, &t.name);
+                arg(b, &t.type_, type_);
+                args(b, &t.checks, expr);
+                b.push(')');
             }
+            b.push(')');
+        }
+        DeclKind::Val(_, _, binds) => {
+            b.push_str("(valDecl");
+            args(b, binds, val_bind);
             b.push(')');
         }
     }
 }
 
-/// Renders a declaration by falling back to the unparsed source text.
-/// Used for declaration shapes the dumper has not enumerated in
-/// detail (currently `type`, `datatype`, and `signature`).
-fn dump_decl_source(b: &mut String, kind: &str, d: &DeclKind) {
-    b.push('(');
-    b.push_str(kind);
-    b.push(' ');
-    b.push_str(&format!("{}", d));
+/// Writes " (tyCon (id name) type)".
+fn ty_con(b: &mut String, n: &str, t: Option<&Type>) {
+    b.push_str(" (tyCon ");
+    id(b, n);
+    if let Some(t) = t {
+        arg(b, t, type_);
+    }
     b.push(')');
 }
 
-fn dump_val_bind(b: &mut String, vb: &ValBind) {
-    b.push_str("(valBind ");
-    dump_pat(b, &vb.pat);
+fn val_bind(b: &mut String, vb: &ValBind) {
+    b.push_str("(valBind");
+    arg(b, &vb.pat, pat);
     if let Some(t) = &vb.type_annotation {
-        b.push(' ');
-        dump_type(b, t);
+        arg(b, t.as_ref(), type_);
     }
-    b.push(' ');
-    dump_expr(b, &vb.expr);
+    arg(b, &vb.expr, expr);
     b.push(')');
 }
 
-fn infix(b: &mut String, kind: &str, a: &Expr, c: &Expr) {
-    b.push('(');
-    b.push_str(kind);
-    b.push(' ');
-    dump_expr(b, a);
-    b.push(' ');
-    dump_expr(b, c);
-    b.push(')');
-}
-
-fn prefix(b: &mut String, kind: &str, a: &Expr) {
-    b.push('(');
-    b.push_str(kind);
-    b.push(' ');
-    dump_expr(b, a);
-    b.push(')');
-}
-
-fn list<'a, T: 'a, I: Iterator<Item = &'a T>, F: Fn(&mut String, &T)>(
-    b: &mut String,
-    kind: &str,
-    items: I,
-    f: F,
-) {
-    b.push('(');
-    b.push_str(kind);
-    for item in items {
-        b.push(' ');
-        f(b, item);
+/// Writes a specification in a signature: one node per name that it
+/// specifies, each wrapped in `(attributedSpec ...)` if the
+/// specification has attributes.
+fn spec(b: &mut String, s: &Spec) {
+    let mut parts = Vec::new();
+    match &s.kind {
+        // lint: sort until '#}' where '##SpecKind::'
+        SpecKind::Datatype(descs) => {
+            for d in descs {
+                let mut p = String::from("(specDatatype");
+                args(&mut p, &d.type_vars, ty_var);
+                p.push(' ');
+                id(&mut p, &d.name);
+                for c in &d.constructors {
+                    ty_con(&mut p, &c.name, c.type_.as_ref());
+                }
+                p.push(')');
+                parts.push(p);
+            }
+        }
+        SpecKind::Eqtype(descs) | SpecKind::Type(descs) => {
+            for d in descs {
+                let mut p = String::from("(specType");
+                args(&mut p, &d.type_vars, ty_var);
+                p.push(' ');
+                id(&mut p, &d.name);
+                if let Some(t) = &d.type_ {
+                    arg(&mut p, t, type_);
+                }
+                p.push(')');
+                parts.push(p);
+            }
+        }
+        SpecKind::Exception(descs) => {
+            for d in descs {
+                let mut p = String::from("(specException ");
+                id(&mut p, &d.name);
+                if let Some(t) = &d.type_ {
+                    arg(&mut p, t, type_);
+                }
+                p.push(')');
+                parts.push(p);
+            }
+        }
+        SpecKind::FloatingAttr(a) => {
+            let mut p = String::from("(floatingAttrSpec");
+            arg(&mut p, a, attribute);
+            p.push(')');
+            parts.push(p);
+        }
+        SpecKind::Val(descs) => {
+            for d in descs {
+                let mut p = String::from("(specVal ");
+                id(&mut p, &d.name);
+                arg(&mut p, &d.type_, type_);
+                p.push(')');
+                parts.push(p);
+            }
+        }
     }
-    b.push(')');
+    for (i, p) in parts.iter().enumerate() {
+        if i > 0 {
+            b.push(' ');
+        }
+        if s.attributes.is_empty() {
+            b.push_str(p);
+        } else {
+            b.push_str("(attributedSpec ");
+            b.push_str(p);
+            attributes(b, &s.attributes);
+            b.push(')');
+        }
+    }
 }

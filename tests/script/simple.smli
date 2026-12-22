@@ -94,12 +94,9 @@ let val x = 5 in (~x) div 2 end;
 let val x = 5 in ~(x div 2) end;
 > val it = ~2 : int
 
-(* But "~" is not prefix syntax: in Standard ML it is an ordinary
- * function and "~e" applies it, so "~f 2" is "(~ f) 2" -- application
- * is left-associative -- and does not typecheck. *)
+(*) Negation is looser than application: "~f x" negates the result.
 let fun f y = y + 1 in ~f 2 end;
-> stdIn:1.25 Error: operator '~' is not defined for type 'int -> int'
->   raised at: stdIn:1.25
+> val it = ~3 : int
 
 (*) And it composes with itself.
 let val x = 3 in ~~x end;

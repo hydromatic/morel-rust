@@ -571,11 +571,21 @@ impl MorelParser {
         // and any trailing_method_call children. Pest's
         // `match_nodes!` only supports one variable-length pattern
         // per arm, so we walk children manually.
+        //
+        // A `~` before the first operand negates the whole application,
+        // as in morel-java, where prefix `~` binds less tightly than
+        // application and more tightly than any infix operator: `~f x`
+        // is `~(f x)`, but `~x div 2` is `(~x) div 2`.
         let mut exprs: Vec<Expr> = Vec::new();
         let mut tails: Vec<TrailingTail> = Vec::new();
+        let mut negations: Vec<Span> = Vec::new();
         for child in input.into_children() {
             match child.as_rule() {
-                Rule::expr_unary => exprs.push(MorelParser::expr_unary(child)?),
+                Rule::expr_unary => {
+                    let (ops, e) = expr_unary_parts(child)?;
+                    negations = ops;
+                    exprs.push(e);
+                }
                 Rule::expr_unary_arg => {
                     exprs.push(MorelParser::expr_unary_arg(child)?);
                 }
@@ -586,7 +596,7 @@ impl MorelParser {
             }
         }
         let folded = fold(&exprs, ExprKind::Apply);
-        Ok(tails.into_iter().fold(folded, |acc, (label, args)| {
+        let applied = tails.into_iter().fold(folded, |acc, (label, args)| {
             let selector = ExprKind::RecordSelector(label.name.to_string())
                 .spanned(&label.span);
             let sel_span = acc.span.union(&label.span);
@@ -606,6 +616,10 @@ impl MorelParser {
             let full_span = sel_span.union(&args_span);
             ExprKind::Apply(Box::new(sel_apply), Box::new(arg_expr))
                 .spanned(&full_span)
+        });
+        Ok(negations.iter().rev().fold(applied, |acc, op| {
+            let span = op.union(&acc.span);
+            ExprKind::Negate(Box::new(acc)).spanned(&span)
         }))
     }
 
@@ -2962,6 +2976,23 @@ fn is_plain_label(label: &str) -> bool {
         && label
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '\'')
+}
+
+/// Returns the `~` operators of an `expr_unary`, and the operand they
+/// apply to, without applying them.
+fn expr_unary_parts(input: ParseInput) -> ParseResult<(Vec<Span>, Expr)> {
+    let mut ops = Vec::new();
+    let mut operand = None;
+    for child in input.into_children() {
+        match child.as_rule() {
+            Rule::expr_unary_op => ops.push(MorelParser::expr_unary_op(child)?),
+            Rule::expr_postfix => {
+                operand = Some(MorelParser::expr_postfix(child)?);
+            }
+            _ => unreachable!(),
+        }
+    }
+    Ok((ops, operand.expect("expr_unary missing operand")))
 }
 
 /// Characters that may make up a symbolic identifier, such as `<=`.

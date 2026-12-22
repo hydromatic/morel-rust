@@ -966,7 +966,7 @@ impl ModifierVerb {
 
     /// The verb's keywords, with `lenient` in its place: `replace
     /// lenient`, but `extend or replace lenient`.
-    fn verbs(self, lenient: bool) -> String {
+    pub(crate) fn verbs(self, lenient: bool) -> String {
         let (before, after) = match self {
             ModifierVerb::Extend => ("extend", ""),
             ModifierVerb::ExtendOrSkip => ("extend or skip", ""),
@@ -1729,20 +1729,6 @@ impl TypeBind {
 }
 
 /// The `check` clauses of a type, rendered as they are written.
-/// Renders `e check m ...` as it is written, parenthesizing `e` where a
-/// reader would need it: a condition binds as loosely as an annotation,
-/// so `(e : int) check c => c > 0` needs its parentheses to be read the
-/// way it was written.
-pub fn check_exp_text(e: &Expr, checks: &[Expr]) -> String {
-    struct Sub<'a>(&'a Expr);
-    impl Display for Sub<'_> {
-        fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-            write_sub(f, self.0, 0, Op::CHECK_EXP.left)
-        }
-    }
-    format!("{}{}", Sub(e), checks_text(checks))
-}
-
 pub fn checks_text(checks: &[Expr]) -> String {
     struct Rendered<'a>(&'a [Expr]);
     impl Display for Rendered<'_> {
