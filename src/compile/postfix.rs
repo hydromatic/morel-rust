@@ -205,7 +205,42 @@ fn infer_dispatch(
             _ => (type_recv_key(a)?, PostfixKind::Unary),
         },
     };
+    // A function is a method only of a type of its own structure:
+    // `Datalog.validate` takes a string, but `string` is not a type of
+    // `Datalog`, so `s.validate ()` is not a call of it.
+    if let Some(parent) = f.parent()
+        && !structure_types(parent).contains(&recv_key)
+    {
+        return None;
+    }
     Some(((method_name_for(f), recv_key), kind))
+}
+
+/// Returns the receiver keys of the types that a structure defines,
+/// and of which its functions may therefore be methods. A structure
+/// that defines no type, such as `Datalog`, `Math` or `Sys`, has no
+/// methods.
+fn structure_types(parent: &str) -> &'static [&'static str] {
+    match parent {
+        "Bag" => &["bag"],
+        "Bool" => &["bool"],
+        "Char" => &["char"],
+        "Date" => &["date"],
+        "Decimal" => &["decimal"],
+        "Either" => &["either"],
+        "Int" => &["int"],
+        "List" => &["list"],
+        "Option" => &["option"],
+        "Range" => &["range", "continuous_set", "discrete_set"],
+        "Real" => &["real"],
+        "Relational" => &[COLLECTION_OP_NAME, "list", "bag"],
+        "String" => &["string"],
+        "Time" => &["time"],
+        "Variant" => &["variant"],
+        "Vector" => &["vector"],
+        "Word" => &["word"],
+        _ => &[],
+    }
 }
 
 type DispatchKey = (&'static str, &'static str);
