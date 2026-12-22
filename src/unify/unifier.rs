@@ -1428,11 +1428,37 @@ impl Unifier {
 
     /// Renders the message for two terms that cannot be unified, naming
     /// the variables of both with one set of names.
+    ///
+    /// The two terms are printed in a fixed order: the one that sorts
+    /// first, ignoring the names of type variables, comes first. Which
+    /// term is on which side of the pair says nothing about which is
+    /// expected and which actual, because the pair often comes from two
+    /// constraints that met in a variable. (morel-java issue #357.)
     pub fn render_conflict(&self, left: &Sequence, right: &Sequence) -> String {
+        if self.sort_key(right) < self.sort_key(left) {
+            return self.render_conflict(right, left);
+        }
         let mut names = VarNames::new();
         let left = self.render_sequence_named(left, &mut names);
         let right = self.render_sequence_named(right, &mut names);
         format!("conflict: {} vs {}", left, right)
+    }
+
+    /// Returns a term as it would be rendered, with each type variable's
+    /// name reduced to `'`, so that the order of two terms does not
+    /// depend on how their variables are named.
+    fn sort_key(&self, seq: &Sequence) -> String {
+        let rendered = self.render_sequence_named(seq, &mut VarNames::new());
+        let mut key = String::with_capacity(rendered.len());
+        let mut in_var = false;
+        for c in rendered.chars() {
+            if in_var && c.is_ascii_lowercase() {
+                continue;
+            }
+            in_var = c == '\'';
+            key.push(c);
+        }
+        key
     }
 
     /// Renders the argument type of an overloaded function's type for an
@@ -2200,7 +2226,7 @@ mod tests {
         let failure = t.unifier.unify(&pairs, &NullTracer, &[]).unwrap_err();
         assert_eq!(
             failure.reason(),
-            "conflict: nat (alias for int) vs name (alias for string)"
+            "conflict: name (alias for string) vs nat (alias for int)"
         );
     }
 
