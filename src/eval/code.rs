@@ -2490,11 +2490,20 @@ pub enum Impl {
 
 /// Returns the type of a structure, as `Sys.env` writes it, with each
 /// aggregate that has a variant for each type of element, such as `avg`,
-/// written as all of them, `avg:multi(int bag -> real,int list -> real,
-/// ...)`, as morel-java writes an overloaded member.
-fn multi(record_type: &str) -> String {
+/// and each member with several forms, such as `Range.contains`, written
+/// as all of them, `avg:multi(int bag -> real,int list -> real, ...)`, as
+/// morel-java writes an overloaded member.
+fn multi(structure: &str, record_type: &str) -> String {
     let mut s = record_type.to_string();
-    for (name, types) in library::aggregate_overloads() {
+    let members = library::STRUCTURE_OVERLOADS
+        .iter()
+        .filter(|(s, _, _)| *s == structure)
+        .map(|(_, m, fs)| {
+            (*m, fs.iter().map(|f| (*f.get_type()).clone()).collect())
+        });
+    for (name, types) in
+        library::aggregate_overloads().into_iter().chain(members)
+    {
         let Some(first) = types.first() else {
             continue;
         };
@@ -2845,7 +2854,7 @@ impl EagerF0 {
                     if let Some(ty) = record.get_type() {
                         pairs.push((
                             name.to_string(),
-                            multi(&format!("{}", ty)),
+                            multi(name, &format!("{}", ty)),
                         ));
                     }
                 }

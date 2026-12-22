@@ -3452,6 +3452,46 @@ static BY_NAME: LazyLock<BTreeMap<&str, BuiltIn>> = LazyLock::new(|| {
     }
     map
 });
+/// The members of a structure that have several forms, each with the
+/// built-in functions that implement its forms, the first being the one
+/// that the structure holds. A call to the member goes to the form whose
+/// type accepts the argument.
+pub(crate) const STRUCTURE_OVERLOADS: &[(&str, &str, &[BuiltInFunction])] = &[
+    (
+        "Range",
+        "complement",
+        &[
+            BuiltInFunction::RangeCsComplement,
+            BuiltInFunction::RangeDsComplement,
+        ],
+    ),
+    (
+        "Range",
+        "contains",
+        &[
+            BuiltInFunction::RangeContains,
+            BuiltInFunction::RangeCsContains,
+            BuiltInFunction::RangeDsContains,
+        ],
+    ),
+    (
+        "Range",
+        "ranges",
+        &[
+            BuiltInFunction::RangeCsRanges,
+            BuiltInFunction::RangeDsRanges,
+        ],
+    ),
+];
+
+/// Returns whether `member` of `structure` has several forms (see
+/// [`STRUCTURE_OVERLOADS`]).
+pub(crate) fn is_structure_overload(structure: &str, member: &str) -> bool {
+    STRUCTURE_OVERLOADS
+        .iter()
+        .any(|(s, m, _)| *s == structure && *m == member)
+}
+
 /// Returns each aggregate that has a variant for each type of element
 /// and kind of collection, such as `avg`, with the types of its variants,
 /// in morel-java's order (see [`BuiltInFunction::overload_rank`]).

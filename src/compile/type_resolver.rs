@@ -6246,6 +6246,36 @@ impl TypeResolver {
             return Ok(result);
         }
 
+        // A member with several forms, such as `Range.contains`, which
+        // takes a range, a continuous set or a discrete set, is
+        // overloaded. The structure holds the first form; a call goes to
+        // the form whose type accepts the argument, as a method call does.
+        if let ExprKind::Apply(selector, structure) = &fun.kind
+            && let ExprKind::RecordSelector(member) = &selector.kind
+            && let ExprKind::Identifier(name) = &structure.kind
+            && library::is_structure_overload(name, member)
+            && !self.user_bindings.contains(name)
+        {
+            let v_arg = self.variable();
+            let arg2 = self.deduce_expr_type(env, arg, &v_arg)?;
+            let arg_term = self.resolve_during_deduce(&v_arg);
+            if let Some(arg_type) = self.shape_to_type(&arg_term)
+                && let Some((builtin, _)) = postfix_dispatch(member, &arg_type)
+                && builtin.parent().is_none_or(|p| p == name)
+            {
+                let new_fun = Expr {
+                    kind: ExprKind::Literal(Literal {
+                        kind: LiteralKind::Fn(builtin),
+                        span: fun.span.clone(),
+                    }),
+                    span: fun.span.clone(),
+                    id: None,
+                    attributes: Vec::new(),
+                };
+                return self.deduce_apply_type(env, &new_fun, &arg2, v_result);
+            }
+        }
+
         let v_fn = self.variable();
         let v_arg = self.variable();
         self.fn_term(&v_arg, v_result, &v_fn);
