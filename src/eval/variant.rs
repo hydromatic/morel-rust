@@ -777,6 +777,11 @@ impl<'a> Parser<'a> {
                     Val::String((s).into()),
                 );
             }
+            Some(b'(') => {
+                // Unit literal, as morel-java's parser reads it.
+                self.expect("()");
+                return unit();
+            }
             Some(b'#') => {
                 // CHAR literal #"c"
                 let c = self.parse_char_literal();
@@ -789,6 +794,11 @@ impl<'a> Parser<'a> {
         }
         let ident = self.parse_ident();
         match ident {
+            // Bool literals, as morel-java's parser reads them.
+            "true" | "false" => variant_of(
+                Type::Primitive(PrimitiveType::Bool),
+                Val::Bool(ident == "true"),
+            ),
             "UNIT" => unit(),
             "BOOL" => {
                 self.skip_ws();
@@ -865,10 +875,7 @@ impl<'a> Parser<'a> {
                     payload,
                 ]))))
             }
-            other => panic!(
-                "Unknown variant constructor {:?} at position {}",
-                other, self.pos
-            ),
+            other => self.check(Err(unknown_constructor(other))),
         }
     }
 
