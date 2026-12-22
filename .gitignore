@@ -35,4 +35,6 @@ Cargo.lock
 /scratch.txt
 /issue.md
 
+__pycache__/
+
 # End .gitignore

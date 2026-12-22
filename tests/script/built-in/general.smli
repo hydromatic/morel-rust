@@ -87,14 +87,10 @@ plusOne o timesTwo o plusThree;
 > val it = 13 : int
 (plusOne o (timesTwo o plusThree)) 3;
 > val it = 13 : int
-set("mode", "validate");
-> val it = () : unit
 Sys.plan ();
 > val it =
->   "apply(fnCode apply2(fnValue General.o, match(x, apply2(fnValue Int.+, stack(offset 1, name x), constant(1))), apply2(fnValue General.o, match(x_1, apply2(fnValue Int.*, stack(offset 1, name x), constant(2))), match(x_2, apply2(fnValue Int.+, stack(offset 1, name x), constant(3))))), argCode constant(3))"
+>   "apply2(fnValue Fn.o, tuple(fn(bind(0) => apply2(fnValue Int.+, get(0), constant(1))), createClosure(captures(tuple(fn(bind(0) => apply2(fnValue Int.*, get(0), constant(2))), fn(bind(0) => apply2(fnValue Int.+, get(0), constant(3))))), body(apply2(fnValue Fn.o, get(0), get(1))))), constant(3))"
 >   : string
-set("mode", "evaluate");
-> val it = () : unit
 
 General.ignore;
 > val it = fn : 'a -> unit

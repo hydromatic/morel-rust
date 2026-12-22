@@ -221,14 +221,10 @@ Relational.iterate
 >    {empno=7900,ename="JAMES",mgr=7698},{empno=7934,ename="MILLER",mgr=7782},
 >    {empno=7876,ename="ADAMS",mgr=7788},{empno=7369,ename="SMITH",mgr=7902}]
 >   : {empno:int, ename:string, mgr:int} list
-set("mode", "validate");
-> val it = () : unit
 Sys.plan ();
 > val it =
->   "apply2(fnValue Relational.iterate, from(sink join(pat e, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), sink where(condition apply2(fnValue =, apply(fnValue nth:2, argCode stack(offset 1, name e)), constant(0)), sink collect(stack(offset 1, name e))))), match(v, tailApply(fnCode match((oldList, newList), from(sink join(pat d, exp stack(offset 1, name newList), sink hashJoin(pat e_1, exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), leftKey apply(fnValue nth:0, argCode stack(offset 1, name d)), rightKey apply(fnValue nth:2, argCode stack(offset 1, name e)), condition apply2(fnValue =, apply(fnValue nth:2, argCode stack(offset 1, name e)), apply(fnValue nth:0, argCode stack(offset 2, name d))), sink collect(stack(offset 1, name e)))))), argCode stack(offset 1, name v))))"
+>   "apply2(fnValue Relational.iterate, from(sink join(pat bind(0), exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), sink where(condition apply2(fnValue =, apply(fn nth:2 arg get(0)), constant(0)), sink collect(get(0))))), fn(bindTuple(bind(0), bind(1)) => from(sink join(pat bind(2), exp get(1), sink hashJoin(pat bind(3), exp constant([[7839, KING, 0], [7566, JONES, 7839], [7698, BLAKE, 7839], [7782, CLARK, 7839], [7788, SCOTT, 7566], [7902, FORD, 7566], [7499, ALLEN, 7698], [7521, WARD, 7698], [7654, MARTIN, 7698], [7844, TURNER, 7698], [7900, JAMES, 7698], [7934, MILLER, 7782], [7876, ADAMS, 7788], [7369, SMITH, 7902]]), leftKey apply(fn nth:0 arg get(2)), rightKey apply(fn nth:2 arg get(3)), condition apply2(fnValue =, apply(fn nth:2 arg get(3)), apply(fn nth:0 arg get(2))), sink collect(get(3)))))))"
 >   : string
-set("mode", "evaluate");
-> val it = () : unit
 
 Relational.sum (bag [1, 2, 3]);
 > val it = 6 : int

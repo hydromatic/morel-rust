@@ -34,82 +34,20 @@ from e in scott.emps
 where e.deptno = 20
 yield e.empno;
 > val it = [7369,7566,7788,7876,7902] : int bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 20)])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(20)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (*) Query in Hybrid mode (20% Morel -> 80% Calcite)
 from e in (Bag.filter (fn e2 => e2.empno < 7700) scott.emps)
 where e.deptno = 20
 yield e.empno;
 > val it = [7369,7566] : int bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 20)])
->     LogicalTableFunctionScan(invocation=[morelTable('#filter Bag (fn e2 => #empno e2 < 7700) (#emps scott)', '{
->   "fields": [
->     {
->       "type": "REAL",
->       "nullable": false,
->       "name": "comm"
->     },
->     {
->       "type": "INTEGER",
->       "nullable": false,
->       "name": "deptno"
->     },
->     {
->       "type": "INTEGER",
->       "nullable": false,
->       "name": "empno"
->     },
->     {
->       "type": "VARCHAR",
->       "nullable": false,
->       "precision": -1,
->       "name": "ename"
->     },
->     {
->       "type": "VARCHAR",
->       "nullable": false,
->       "precision": -1,
->       "name": "hiredate"
->     },
->     {
->       "type": "VARCHAR",
->       "nullable": false,
->       "precision": -1,
->       "name": "job"
->     },
->     {
->       "type": "INTEGER",
->       "nullable": false,
->       "name": "mgr"
->     },
->     {
->       "type": "REAL",
->       "nullable": false,
->       "name": "sal"
->     }
->   ],
->   "nullable": false
-> }')], rowType=[RecordType(REAL comm, INTEGER deptno, INTEGER empno, VARCHAR ename, VARCHAR hiredate, VARCHAR job, INTEGER mgr, REAL sal)])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp apply2(fnValue Bag.filter, fn(bind(0) => apply2(fnValue <, apply(fn nth:2 arg get(0)), constant(7700))), constant(<relation>)), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(20)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (* Query in Hybrid mode (99% Calcite; there is a variable but it is not
  * referenced by Calcite code) *)
@@ -121,18 +59,10 @@ in
   yield e.empno
 end;
 > val it = [7369,7566,7788,7876,7902] : int bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 20)])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(20)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (* Query in Hybrid mode (90% Calcite; Calcite code references a variable
  * and an expression from the enclosing environment) *)
@@ -145,24 +75,10 @@ in
   yield e.empno + 13 mod ten
 end;
 > val it = [7372,7569,7791,7879,7905] : int bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {|globalMarshal(globals [scott], body let1(expCode apply2(fnValue Int.+, constant(7), constant(3)), resultCode let1(expCode apply2(fnValue ::, stack(offset 1, name ten), apply2(fnValue ::, constant(20), apply2(fnValue ::, constant(30), calcite(plan LogicalValues(tuples=[[{ 40 }]])
-> )))), resultCode calcite(plan LogicalProject($f0=[+($2, MOD(13, morelScalar('ten', '{
->   "type": "INTEGER",
->   "nullable": false
-> }')))])
->   LogicalFilter(condition=[=($1, morelScalar('#nth List (deptNos, 1)', '{
->   "type": "INTEGER",
->   "nullable": false
-> }'))])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> ))))|} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "let(bind(bind(0) = apply2(fnValue Int.+, constant(7), constant(3))) in let(bind(bind(1) = apply2(fnValue ::, get(0), constant([20, 30, 40]))) in from(sink join(pat bind(2), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(2)), apply2(fnValue List.nth, get(1), constant(1))), sink collect(apply2(fnValue Int.+, apply(fn nth:2 arg get(2)), apply2(fnValue Int.mod, constant(13), get(0)))))))))"
+>   : string
 
 (* Query in Hybrid mode (90% Calcite; Calcite code references a function
  * from the enclosing environment) *)
@@ -173,107 +89,75 @@ in
   yield double d.deptno
 end;
 > val it = [20,40,60,80] : int bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject($f0=[*($0, 2)])
->   JdbcTableScan(table=[[scott, DEPT]])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink collect(apply2(fnValue Int.*, apply(fn nth:0 arg get(0)), constant(2)))))"
+>   : string
 
 (*) Query on an empty list whose element is not referenced
 from e in []
   yield {a = 1, b = true};
 > val it = [] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
-> val it = {|calcite(plan LogicalValues(tuples=[[]])
-> )|} : string
-set("mode", "evaluate");
-> val it = () : unit
+> val it =
+>   "from(sink join(pat bind(0), exp constant([]), sink collect(constant([1, true]))))"
+>   : string
 
 (*) Equivalent, using map
 map (fn e => {a = 1, b = true}) [];
 > val it = [] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {|apply2(fnValue List.map, match(e, constant([1, true])), calcite(plan LogicalValues(tuples=[[]])
-> ))|} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "apply2(fnValue List.map, fn(bind(0) => constant([1, true])), constant([]))"
+>   : string
 
 (*) Query on an empty list whose element is referenced
 from e in []
   yield {a = 1 + e, b = true};
 > val it = [] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(a=[+(1, $0)], b=[true])
->   LogicalValues(tuples=[[]])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp constant([]), sink collect(tuple(apply2(fnValue Int.+, constant(1), get(0)), constant(true)))))"
+>   : string
 
 (*) Equivalent, using map
 map (fn e => {a = 1 + e, b = true}) [];
 > val it = [] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {|apply2(fnValue List.map, match(e, tuple(apply2(fnValue Int.+, constant(1), get(name e)), constant(true))), calcite(plan LogicalValues(tuples=[[]])
-> ))|} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "apply2(fnValue List.map, fn(bind(0) => tuple(apply2(fnValue Int.+, constant(1), get(0)), constant(true))), constant([]))"
+>   : string
 
 (*) Query on a singleton list whose element is not referenced
 from e in [0]
   yield {a = 1, b = true};
 > val it = [{a=1,b=true}] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
-> val it = {|calcite(plan LogicalValues(tuples=[[{ 1, true }]])
-> )|} : string
-set("mode", "evaluate");
-> val it = () : unit
+> val it =
+>   "from(sink join(pat bind(0), exp constant([0]), sink collect(constant([1, true]))))"
+>   : string
 
 (*) Equivalent, using map
 map (fn e => {a = 1, b = true}) [0];
 > val it = [{a=1,b=true}] : {a:int, b:bool} list
 
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {|apply2(fnValue List.map, match(e, constant([1, true])), calcite(plan LogicalValues(tuples=[[{ 0 }]])
-> ))|} : string
+>   "apply2(fnValue List.map, fn(bind(0) => constant([1, true])), constant([0]))"
+>   : string
 
 (*) Simple query with scan, filter, project
 from e in scott.emps where e.deptno = 30 yield e.empno;
 > val it = [7499,7521,7654,7698,7844,7900] : int bag
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 30)])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(30)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (*) Equivalent #1; result and plan should be the same
 let
@@ -286,12 +170,8 @@ end;
 > val it = [7499,7521,7654,7698,7844,7900] : int bag
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 30)])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(30)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (*) Equivalent #2; result and plan should be the same
 let
@@ -305,12 +185,8 @@ end;
 > val it = [7499,7521,7654,7698,7844,7900] : int bag
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(empno=[$2])
->   LogicalFilter(condition=[=($1, 30)])
->     LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->       JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(30)), sink collect(apply(fn nth:2 arg get(0))))))"
+>   : string
 
 (*) Equivalent #3; result and plan should be the same
 Bag.map (fn e => (#empno e))
@@ -318,12 +194,8 @@ Bag.map (fn e => (#empno e))
 > val it = [7499,7521,7654,7698,7844,7900] : int bag
 Sys.plan();
 > val it =
->   {_|
-> apply2(fnValue Bag.map, match(e, apply(fnValue nth:2, argCode get(name e))), apply2(fnValue Bag.filter, match(e_1, apply2(fnValue =, apply(fnValue nth:1, argCode get(name e)), constant(30))), calcite(plan LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->   JdbcTableScan(table=[[scott, EMP]])
-> )))|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "apply2(fnValue Bag.map, fn(bind(0) => tailApply(nth:2, get(0))), apply2(fnValue Bag.filter, fn(bind(0) => apply2(fnValue =, apply(fn nth:1 arg get(0)), constant(30))), constant(<relation>)))"
+>   : string
 
 (*) Union followed by group
 from e in scott.emps
@@ -506,14 +378,10 @@ from e in scott.emps
 >    {a=SOME 7721.5,c=6,deptno=30,hi=SOME 1400,lo=SOME 0,n=6,s=SOME 2200}]
 >   : {a:real option, c:int, deptno:int, hi:decimal option, lo:decimal option,
 >       n:int, s:decimal option} list
-set("mode", "validate");
-> val it = () : unit
 Sys.plan ();
 > val it =
->   "globalMarshal(globals [scott], body from(sink join(pat e, exp apply(fnValue nth:2, argCode stack(offset 1, name scott)), sink group(key tuple(apply(fnValue nth:1, argCode stack(offset 1, name e))), agg aggregate, agg aggregate, agg aggregate, agg aggregate, agg aggregate, agg aggregate, sink yield(codes [tuple(get(name a), get(name c), get(name deptno), get(name hi), get(name lo), get(name n), get(name s))], sink order(code apply(fnValue nth:2, argCode stack(offset 1, name $0)), sink collect(stack(offset 1, name $0))))))))"
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink group(key apply(fn nth:1 arg get(0)), agg tuple(apply(fnValue Relational.avgSome, argCode mapElements(get(1), apply(fn nth:6 arg get(0)))), apply(fnValue Relational.countSome, argCode mapElements(get(1), apply(fn nth:6 arg get(0)))), apply(fnValue Relational.maxSome, argCode mapElements(get(1), apply(fn nth:0 arg get(0)))), apply(fnValue Relational.minSome, argCode mapElements(get(1), apply(fn nth:0 arg get(0)))), apply(fnValue Relational.count, argCode mapElements(get(1), constant([NONE]))), apply(fnValue Relational.sumSome, argCode mapElements(get(1), apply(fn nth:0 arg get(0))))), sink yield(codes [tuple(get(4), get(5), get(3), get(6), get(7), get(8), get(9))], sink order(code apply(fn nth:2 arg get(11)), sink collect(get(11)))))))"
 >   : string
-set("mode", "evaluate");
-> val it = () : unit
 (*) The mean of a decimal column is a decimal.
 from e in scott.emps
   group e.deptno compute {a = avg over e.sal}

@@ -35,8 +35,9 @@ Usage:
     etc/check-convergence.py [RUST_COMMIT] [--java JAVA_SHA]
                              [--java-repo PATH] [--verbose]
 
-If JAVA_SHA is omitted it is read from RUST_COMMIT's message, from the line
-`Propagates hydromatic/morel#NNN commit <sha>`.
+If JAVA_SHA is omitted it is read from RUST_COMMIT's message, from its
+`Propagates hydromatic/morel commit <sha>` lines; with several, the
+comparison runs from the parent of the earliest to the latest.
 """
 import argparse
 import difflib
@@ -87,16 +88,14 @@ ACCEPTED = {
         435,
         "`Sys.plan` and `Sys.planEx` print morel-rust's own formats "
         "(slot numbers; the step list where morel-java prints the "
-        "tree), the `set(\"mode\", ...)` sections around them, and "
-        "statements that only morel-rust has.",
+        "tree), and statements that only morel-rust has.",
     ),
     "simple.smli": (
         260,
         "statements that only morel-rust has: some on which morel-java "
         "is wrong (`val SOME x :: y = option_list` fails to type-check; "
         "a lexical error stops the script), and copies of comment tests "
-        "that the file has elsewhere; and `set(\"mode\", ...)` "
-        "sections.",
+        "that the file has elsewhere.",
     ),
     "optimize.smli": (
         184,
@@ -215,11 +214,42 @@ def strip_port_only(content, where):
     return "".join(out)
 
 
+# The expected output of a statement that calls `Sys.plan` or
+# `Sys.planEx` is each implementation's own description of how it
+# evaluates the statement before it, so it is removed from both sides
+# before they are compared: plan text is never divergence. The
+# statement itself still counts.
+PLAN_CALL = re.compile(r"\bSys\.plan(Ex)?\b")
+# A line comment, `(*)` to the end of the line, then a block comment.
+COMMENT = re.compile(r"\(\*\)[^\n]*|\(\*.*?\*\)", re.DOTALL)
+
+
+def strip_plans(content):
+    """Removes the expected output of each `Sys.plan` or `Sys.planEx`
+    statement from a script's content."""
+    out = []
+    statement = []
+    dropping = False
+    for line in content.splitlines(keepends=True):
+        if line.startswith(">"):
+            if not dropping and statement:
+                dropping = bool(
+                    PLAN_CALL.search(COMMENT.sub("", "".join(statement))))
+                statement = []
+            if dropping:
+                continue
+        else:
+            dropping = False
+            statement.append(line)
+        out.append(line)
+    return "".join(out)
+
+
 def diff_lines(a, b):
     """Number of differing lines between two file contents (added + removed,
     ignoring the unified-diff header lines)."""
-    a_lines = a.splitlines(keepends=True)
-    b_lines = b.splitlines(keepends=True)
+    a_lines = strip_plans(a).splitlines(keepends=True)
+    b_lines = strip_plans(b).splitlines(keepends=True)
     n = 0
     for line in difflib.unified_diff(a_lines, b_lines, n=0):
         if line.startswith(("+++", "---", "@@")):
@@ -229,21 +259,51 @@ def diff_lines(a, b):
     return n
 
 
-def java_sha_from_message(repo, commit):
-    """Extracts the morel-java SHA from `commit`'s 'Propagates ... commit'
-    line."""
+def java_shas_from_message(repo, commit):
+    """Extracts the morel-java SHAs from `commit`'s 'Propagates ...
+    commit' lines. A commit may propagate several morel-java commits,
+    one line each, when it brings in the tests of some whose code
+    changes it did not need."""
     msg = git(repo, "log", "-1", "--format=%B", commit) or ""
-    m = re.search(r"[Pp]ropagates\s+\S*\s*commit\s+([0-9a-f]{7,40})", msg)
-    return m.group(1) if m else None
+    return re.findall(r"[Pp]ropagates\s+\S*\s*commit\s+([0-9a-f]{7,40})",
+                      msg)
+
+
+def java_range(java_repo, shas):
+    """The earliest and latest of morel-java commits `shas`, which must
+    lie on one line of history. Exits with an error if one is unknown,
+    or if two are on different branches."""
+    full = []
+    for sha in shas:
+        out = git(java_repo, "rev-parse", sha)
+        if out is None:
+            sys.exit(f"error: bad java commit {sha} in {java_repo}")
+        full.append(out.strip())
+
+    def before(a, b):
+        return subprocess.run(
+            ["git", "-C", java_repo, "merge-base", "--is-ancestor", a, b],
+            capture_output=True).returncode == 0
+
+    earliest = latest = full[0]
+    for sha in full[1:]:
+        if before(sha, earliest):
+            earliest = sha
+        elif before(latest, sha):
+            latest = sha
+        elif not (before(earliest, sha) and before(sha, latest)):
+            sys.exit(f"error: java commits {earliest[:9]} and {sha[:9]} "
+                     f"are not on one line of history")
+    return earliest, latest
 
 
 def java_sha_for(repo, commit):
     """The morel-java commit to measure `commit` against, and whether it
     came from an ancestor.
 
-    A propagation names its morel-java commit, and is measured against
-    that commit and its parent: morel-java changed something, and the
-    question is whether this commit followed.
+    A propagation names its morel-java commits, and is measured against
+    the latest of them and the parent of the earliest: morel-java changed
+    something, and the question is whether this commit followed.
 
     A commit of the port's own -- a refactor, a bug fix, anything with no
     `Propagates` line -- is measured against a single morel-java commit,
@@ -253,17 +313,17 @@ def java_sha_for(repo, commit):
     listing as collateral of unrelated work, 410 lines of divergence that
     no run measured, because the gate only looked at propagations.
     """
-    sha = java_sha_from_message(repo, commit)
-    if sha:
-        return sha, False
+    shas = java_shas_from_message(repo, commit)
+    if shas:
+        return shas, False
     log = git(repo, "log", "--format=%H", f"{commit}~1") or ""
     for line in log.split("\n"):
         if not line.strip():
             continue
-        sha = java_sha_from_message(repo, line.strip())
-        if sha:
-            return sha, True
-    return None, False
+        shas = java_shas_from_message(repo, line.strip())
+        if shas:
+            return shas, True
+    return [], False
 
 
 def main():
@@ -286,22 +346,20 @@ def main():
 
     local = False
     if args.java:
-        java = args.java
+        shas = [args.java]
     else:
-        java, local = java_sha_for(rust_repo, rust)
-    if not java:
+        shas, local = java_sha_for(rust_repo, rust)
+    if not shas:
         sys.exit("error: no java SHA given, none in the commit message, and "
                  "no ancestor has a 'Propagates ... commit <sha>' line")
-    java_full = git(args.java_repo, "rev-parse", java)
-    if java_full is None:
-        sys.exit(f"error: bad java commit {java} in {args.java_repo}")
-    java = java_full.strip()
+    earliest, java = java_range(args.java_repo, shas)
     if local:
         # morel-java is held still, so the only thing that can move the
         # numbers is this commit.
         java_parent = java
     else:
-        java_parent = git(args.java_repo, "rev-parse", f"{java}^").strip()
+        java_parent = git(args.java_repo, "rev-parse",
+                          f"{earliest}^").strip()
 
     print(f"rust  {rust[:9]}  (parent {rust_parent[:9]})")
     if local:

@@ -569,8 +569,6 @@ in
     yield e.name
 end;
 > val it = ["Shaggy","Scooby"] : string list
-set("mode", "validate");
-> val it = () : unit
 
 (* --- 2020/03/03: Morel: The basic language ---------------------- *)
 
@@ -595,8 +593,6 @@ fun mapReduce mapper reducer list =
 > val mapReduce = fn
 >   : ('a -> ('b * 'c) list)
 >      -> ('b * 'c list -> 'd) -> 'a list -> ('b * 'd) list
-set("mode", "evaluate");
-> val it = () : unit
 
 fun wc_mapper line =
   let
@@ -617,8 +613,6 @@ wc_mapper "a skunk sat on a stump";
 >   : (string * int) list
 wc_reducer ("hello", [1, 4, 2]);
 > val it = 7 : int
-set("mode", "validate");
-> val it = () : unit
 
 (*) Bind them to mapReduce, and run
 fun wordCount lines = mapReduce wc_mapper wc_reducer lines;
@@ -636,8 +630,6 @@ order #1 p;
 > val it =
 >   [("a",2),("and",1),("but",1),("on",1),("sat",1),("skunk",2),("stump",3),
 >    ("stunk",2),("the",3),("thunk",2)] : (string * int) list
-set("mode", "evaluate");
-> val it = () : unit
 
 (*) WordCount in Morel
 val lines = ["a skunk sat on a stump",
@@ -1148,26 +1140,10 @@ from d in scott.depts
     andalso e.job = "CLERK");
 > val it = [{deptno=40,dname="OPERATIONS",loc="BOSTON"}]
 >   : {deptno:int, dname:string, loc:string} bag
-set("mode", "validate");
-> val it = () : unit
 Sys.plan();
 > val it =
->   {_|
-> calcite(plan LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
->   LogicalFilter(condition=[IS NULL($4)])
->     LogicalJoin(condition=[=($0, $3)], joinType=[left])
->       LogicalProject(deptno=[$0], dname=[$1], loc=[$2])
->         JdbcTableScan(table=[[scott, DEPT]])
->       LogicalProject(deptno=[$0], $f1=[true])
->         LogicalAggregate(group=[{0}])
->           LogicalProject(deptno=[$1])
->             LogicalFilter(condition=[IS NOT NULL($1)])
->               LogicalProject(comm=[$6], deptno=[$7], empno=[$0], ename=[$1], hiredate=[$4], job=[$2], mgr=[$3], sal=[$5])
->                 LogicalFilter(condition=[=($2, 'CLERK')])
->                   JdbcTableScan(table=[[scott, EMP]])
-> )|_} : string
-set("mode", "evaluate");
-> val it = () : unit
+>   "from(sink join(pat bind(0), exp constant(<relation>), sink hashAntiJoin(pat bind(3), exp from(sink join(pat bind(1), exp constant(<relation>), sink where(condition apply2(fnValue =, apply(fn nth:5 arg get(1)), constant(CLERK)), sink collect(get(1))))), leftKey apply(fn nth:0 arg get(0)), rightKey apply(fn nth:1 arg get(3)), condition apply2(fnValue =, apply(fn nth:1 arg get(3)), apply(fn nth:0 arg get(0))), sink collect(get(0)))))"
+>   : string
 
 (*) Functional programming <=> relational programming
 fun squareList [] = []
@@ -2044,8 +2020,6 @@ from i in ["candy", "soda", "soda", "candy", "candy"]
 List.`intersect` [["candy", "soda", "soda", "candy", "candy"],
    ["soda", "donut", "candy", "donut", "candy", "candy"]];
 > val it = ["candy","soda","candy","candy"] : string list
-set("mode", "validate");
-> val it = () : unit
 
 (* Find the name of each department and the name of all
  * employees in those departments. *)
@@ -2070,8 +2044,6 @@ from d in scott.depts
 > SALES      JAMES
 >
 > val it : {dname:string, ename:string} bag
-set("mode", "evaluate");
-> val it = () : unit
 
 (* List employees ordered by salary (descending) then
  * name. *)

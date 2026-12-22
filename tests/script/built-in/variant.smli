@@ -74,16 +74,12 @@ Variant.print (LIST [INT 1, INT 2, INT 3]);
 (*) Variant.parse : string -> variant
 Variant.parse;
 > val it = fn : string -> variant
-set("mode", "validate");
-> val it = () : unit
 Variant.parse "()";
 > val it = () : unit variant
 Variant.parse "42";
 > val it = 42 : int variant
 Variant.parse "true";
 > val it = true : bool variant
-set("mode", "evaluate");
-> val it = () : unit
 Variant.parse "CONSTANT \"LESS\"";
 > val it = LESS : order variant
 Variant.parse "CONSTANT \"missing\"";
