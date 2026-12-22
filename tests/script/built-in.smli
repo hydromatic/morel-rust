@@ -687,7 +687,8 @@ op ~;
 ~ (decimal "1.5");
 > val it = ~1.5 : decimal
 
-(* "abs" : a function (not an operator), numeric (int, real, decimal). *)
+(* "abs" : a function (not an operator), numeric (int, real, decimal).
+ * Used as a value, as in SML, it defaults to "int". *)
 abs;
 > val it = fn : int -> int
 abs ~5;

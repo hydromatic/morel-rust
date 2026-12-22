@@ -103,7 +103,6 @@ VECTOR [LIST [STRING "a"], LIST [STRING "b", STRING "c"]];
 > val it = #[["a"],["b","c"]] : string list vector variant
 
 (*) VECTOR constructor - vector of string lists, one of them empty
-(*) TODO: Type should be 'string list vector', notwithstanding the empty list
 VECTOR [LIST [STRING "a"], LIST [], LIST [STRING "b", STRING "c"]];
 > val it = #[["a"],[],["b","c"]] : string list vector variant
 
@@ -136,18 +135,23 @@ RECORD [("name", STRING "Alice"), ("age", INT 30), ("b", BOOL true), ("i", INT 4
 CONSTANT "LESS";
 > val it = LESS : order variant
 
-(*) TODO: better error message
+(*) CONSTANT constructor - unknown constructor
 CONSTANT "missing";
-> val it = missing : missing variant
+> uncaught exception Fail [Fail: unknown constructor: missing]
+>   raised at: stdIn:1.1-1.19
 
 (*) CONSTRUCT constructor - unary constructor
 CONSTRUCT ("SOME", INT 42);
 > val it = SOME 42 : int option variant
 
-(*) CONSTRUCT constructor - constructor with tuple
-(* The "$list" isn't pretty. It's because CONS belongs to an internal datatype. *)
+(* CONSTRUCT constructor - constructors of an internal datatype ("$list")
+ * are unknown *)
 CONSTRUCT ("CONS", RECORD [("1", INT 1), ("2", CONSTANT "NIL")]);
-> val it = [1] : int list variant
+> uncaught exception Fail [Fail: unknown constructor: NIL]
+>   raised at: stdIn:1.48-1.62
+CONSTRUCT ("CONS", RECORD [("1", INT 1), ("2", LIST [])]);
+> uncaught exception Fail [Fail: unknown constructor: CONS]
+>   raised at: stdIn:1.1-1.58
 
 (*) List of homogeneous records
 LIST [

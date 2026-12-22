@@ -226,11 +226,11 @@ pub(crate) fn record(arg: Val) -> Val {
 
 /// `Variant.CONSTANT name`: a constructor representing a nullary
 /// constructor of a built-in datatype, identified by name. Supports
-/// `NONE` (option), `LESS`/`EQUAL`/`GREATER` (order). Unknown names
-/// fall back to a placeholder `Type::Named` representation that
-/// pretty-prints crudely; full support for arbitrary user-defined
-/// datatypes would require a runtime constructor table.
-pub(crate) fn constant(arg: Val) -> Val {
+/// `NONE` (option), `LESS`/`EQUAL`/`GREATER` (order). Any other name,
+/// including `NIL`, a constructor of the internal `$list` datatype, is
+/// an unknown constructor, and the error is the message of the `Fail`
+/// to raise.
+pub(crate) fn constant(arg: Val) -> Result<Val, String> {
     use std::cmp::Ordering;
 
     use crate::eval::order::Order;
@@ -239,7 +239,7 @@ pub(crate) fn constant(arg: Val) -> Val {
         Val::String(s) => s,
         _ => panic!("Expected string, got {:?}", arg),
     };
-    match &*name {
+    Ok(match &*name {
         "NONE" => none(),
         "LESS" => variant_of(
             Type::Data("order".to_string(), vec![]),
@@ -253,28 +253,23 @@ pub(crate) fn constant(arg: Val) -> Val {
             Type::Data("order".to_string(), vec![]),
             Val::Order(Order(Ordering::Greater)),
         ),
-        // `NIL` is the empty list — same as `LIST []`. Use `variant`
-        // as the element type (matching `LIST []`) so a round-trip via
-        // `Variant.print`/`parse` compares equal.
-        "NIL" => variant_of(
-            Type::List(Rc::new(Type::Data("variant".to_string(), vec![]))),
-            Val::List(Rc::new(vec![])),
-        ),
-        // Unknown constructor: store the name in `Type::Named` and use
-        // `Val::Unit` as the value. Pretty-printing of `Type::Named`
-        // emits the name. Full support requires a runtime constructor
-        // table linking names to their parent datatypes.
-        _ => variant_of(Type::Named(vec![], name.to_string()), Val::Unit),
-    }
+        _ => return Err(unknown_constructor(&name)),
+    })
+}
+
+/// The message of the `Fail` that `CONSTANT`, `CONSTRUCT` and
+/// `Variant.parse` raise for a constructor they do not know.
+fn unknown_constructor(name: &str) -> String {
+    format!("unknown constructor: {}", name)
 }
 
 /// `Variant.CONSTRUCT (name, payload)`: a constructor representing a
 /// unary constructor of a built-in datatype, identified by name and
 /// payload variant. Supports `SOME` (option), `INL`/`INR` (either),
-/// and `DESC` (descending). Unknown names fall back to a placeholder
-/// representation that pretty-prints the constructor name and the
-/// payload variant as `NAME payload`.
-pub(crate) fn construct(arg: Val) -> Val {
+/// and `DESC` (descending). Any other name, including `CONS`, a
+/// constructor of the internal `$list` datatype, is an unknown
+/// constructor, and the error is the message of the `Fail` to raise.
+pub(crate) fn construct(arg: Val) -> Result<Val, String> {
     let parts = match arg {
         Val::List(items) if items.len() == 2 => items,
         _ => panic!("Expected (name, variant) pair, got {:?}", arg),
@@ -285,7 +280,7 @@ pub(crate) fn construct(arg: Val) -> Val {
         other => panic!("Expected string name, got {:?}", other),
     };
     let payload = iter.next().unwrap();
-    match &*name {
+    Ok(match &*name {
         "SOME" | "INL" | "INR" | "DESC" => {
             let (inner_type, inner_val) = match payload {
                 Val::Variant(boxed) => *boxed,
@@ -320,53 +315,8 @@ pub(crate) fn construct(arg: Val) -> Val {
                 _ => unreachable!(),
             }
         }
-        // `CONS` builds a real list variant — `CONS (head, tail)` is
-        // the same value as `LIST (head :: tail)`. Existing list
-        // patterns then deconstruct it.
-        "CONS" => cons(payload),
-        // Unknown constructor: keep the payload wrapped as a variant so
-        // its inner type/value print recursively in the fallback display.
-        _ => variant_of(Type::Named(vec![], name.to_string()), payload),
-    }
-}
-
-/// `CONSTRUCT ("CONS", (head, tail))`: prepend `head` onto the list
-/// inside `tail`, producing a real list variant. The payload is a
-/// 2-element record/tuple variant whose second field is itself a list
-/// variant.
-fn cons(payload: Val) -> Val {
-    let (payload_type, payload_val) = match payload {
-        Val::Variant(boxed) => *boxed,
-        other => panic!("CONS payload must be variant, got {:?}", other),
-    };
-    let parts = match payload_val {
-        Val::List(parts) if parts.len() == 2 => parts,
-        other => panic!("CONS payload must be a 2-tuple, got {:?}", other),
-    };
-    let mut iter = parts.as_ref().clone().into_iter();
-    let head = iter.next().unwrap();
-    let tail = iter.next().unwrap();
-    let head_type = match &payload_type {
-        Type::Tuple(ts) if ts.len() == 2 => (*ts[0]).clone(),
-        Type::Record(_, fields) if fields.len() == 2 => {
-            (**fields.values().next().unwrap()).clone()
-        }
-        _ => panic!(
-            "CONS payload must be a 2-tuple or 2-field record, got {:?}",
-            payload_type
-        ),
-    };
-    let tail_items = match tail {
-        Val::List(items) => items,
-        other => panic!("CONS tail must be a list, got {:?}", other),
-    };
-    let mut new_items = Vec::with_capacity(tail_items.len() + 1);
-    new_items.push(head);
-    new_items.extend(tail_items.iter().cloned());
-    variant_of(
-        Type::List(Rc::new(head_type)),
-        Val::List(Rc::new(new_items)),
-    )
+        _ => return Err(unknown_constructor(&name)),
+    })
 }
 
 fn expect_variant(v: &Val) -> (&Type, &Val) {
@@ -579,7 +529,7 @@ fn append_collection(
 /// `Variant.parse s`: the inverse of [`print()`]. Parses a string of
 /// the construction-expression format (e.g. `"LIST [INT 1, INT 2]"`)
 /// and returns the corresponding variant value.
-pub(crate) fn parse(arg: Val) -> Val {
+pub(crate) fn parse(arg: Val) -> Result<Val, String> {
     let s = match arg {
         Val::String(s) => s,
         _ => panic!("Expected string, got {:?}", arg),
@@ -591,7 +541,10 @@ pub(crate) fn parse(arg: Val) -> Val {
     if !p.at_end() {
         panic!("Trailing input at position {} of {:?}", p.pos, p.input);
     }
-    v
+    match p.error {
+        Some(message) => Err(message),
+        None => Ok(v),
+    }
 }
 
 /// Recursive-descent parser for the variant construction-expression
@@ -600,6 +553,8 @@ struct Parser<'a> {
     input: &'a str,
     bytes: &'a [u8],
     pos: usize,
+    /// The first unknown constructor's error, which `parse` returns.
+    error: Option<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -608,7 +563,17 @@ impl<'a> Parser<'a> {
             input,
             bytes: input.as_bytes(),
             pos: 0,
+            error: None,
         }
+    }
+
+    /// Returns a constructed value, or, recording the first error,
+    /// a placeholder that `parse` will discard.
+    fn check(&mut self, r: Result<Val, String>) -> Val {
+        r.unwrap_or_else(|message| {
+            self.error.get_or_insert(message);
+            Val::Unit
+        })
     }
 
     fn at_end(&self) -> bool {
@@ -882,7 +847,7 @@ impl<'a> Parser<'a> {
             "CONSTANT" => {
                 self.skip_ws();
                 let name = self.parse_string_literal();
-                constant(Val::String((name).into()))
+                self.check(constant(Val::String((name).into())))
             }
             "CONSTRUCT" => {
                 self.skip_ws();
@@ -895,10 +860,10 @@ impl<'a> Parser<'a> {
                 let payload = self.parse_variant();
                 self.skip_ws();
                 self.expect(")");
-                construct(Val::List(Rc::new(vec![
+                self.check(construct(Val::List(Rc::new(vec![
                     Val::String((name).into()),
                     payload,
-                ])))
+                ]))))
             }
             other => panic!(
                 "Unknown variant constructor {:?} at position {}",

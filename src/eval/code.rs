@@ -3049,6 +3049,9 @@ pub enum EagerF1 {
     TestTicks,
     TestZeroTicks,
     TimeFromReal,
+    VariantConstant,
+    VariantConstruct,
+    VariantParse,
 }
 
 // 'Interact' sorts after 'Int*' but before 'L*' as a name; here the
@@ -3461,6 +3464,9 @@ impl EagerF1 {
                 Ok(Val::Unit)
             }
             TimeFromReal => time::from_real(a0.expect_real(), span),
+            VariantConstant => fail(variant::constant(a0), span),
+            VariantConstruct => fail(variant::construct(a0), span),
+            VariantParse => fail(variant::parse(a0), span),
         }
     }
 }
@@ -3657,11 +3663,8 @@ pub enum Eager1 {
     VariantBag,
     VariantBool,
     VariantChar,
-    VariantConstant,
-    VariantConstruct,
     VariantInt,
     VariantList,
-    VariantParse,
     VariantPrint,
     VariantReal,
     VariantRecord,
@@ -4100,14 +4103,11 @@ impl Eager1 {
                 Type::Primitive(PrimitiveType::Char),
                 a0,
             ))),
-            VariantConstant => variant::constant(a0),
-            VariantConstruct => variant::construct(a0),
             VariantInt => Val::Variant(Box::new((
                 Type::Primitive(PrimitiveType::Int),
                 a0,
             ))),
             VariantList => variant::list(a0),
-            VariantParse => variant::parse(a0),
             VariantPrint => variant::print(a0),
             VariantReal => Val::Variant(Box::new((
                 Type::Primitive(PrimitiveType::Real),
@@ -6169,12 +6169,12 @@ fn build_library() -> Lib {
     Eager1::VariantBag.implements(&mut b, VariantBag);
     Eager1::VariantBool.implements(&mut b, VariantBool);
     Eager1::VariantChar.implements(&mut b, VariantChar);
-    Eager1::VariantConstant.implements(&mut b, VariantConstant);
-    Eager1::VariantConstruct.implements(&mut b, VariantConstruct);
+    EagerF1::VariantConstant.implements(&mut b, VariantConstant);
+    EagerF1::VariantConstruct.implements(&mut b, VariantConstruct);
     Eager1::VariantInt.implements(&mut b, VariantInt);
     Eager1::VariantList.implements(&mut b, VariantList);
     Eager0::VariantNone.implements(&mut b, VariantNone);
-    Eager1::VariantParse.implements(&mut b, VariantParse);
+    EagerF1::VariantParse.implements(&mut b, VariantParse);
     Eager1::VariantPrint.implements(&mut b, VariantPrint);
     Eager1::VariantReal.implements(&mut b, VariantReal);
     Eager1::VariantRecord.implements(&mut b, VariantRecord);
@@ -6474,6 +6474,14 @@ fn validate_partial_arg1(
         }
         _ => Ok(()),
     }
+}
+
+/// Converts a result whose error is the message of a `Fail` into one
+/// that raises it at `span`.
+fn fail(r: Result<Val, String>, span: &Span) -> Result<Val, MorelError> {
+    r.map_err(|message| {
+        MorelError::Runtime2(BuiltInExn::Fail, Some(message), span.clone())
+    })
 }
 
 /// Looks up a property by name, as `Sys.set`, `Sys.show` and `Sys.unset`

@@ -2417,14 +2417,14 @@ pub enum BuiltInFunction {
     /// `Variant.CONSTANT`: a constructor of the `variant` datatype that
     /// represents a nullary constructor of any datatype, given by name.
     #[strum(props(p = "Variant", name = "CONSTANT", global = true))]
-    #[strum(props(type = "string -> variant"))]
+    #[strum(props(type = "string -> variant", throws = "Fail"))]
     #[strum(props(constructor_ordinal = "12"))]
     VariantConstant,
     /// `Variant.CONSTRUCT`: a constructor of the `variant` datatype that
     /// represents a unary constructor of any datatype, given by name and
     /// payload.
     #[strum(props(p = "Variant", name = "CONSTRUCT", global = true))]
-    #[strum(props(type = "string * variant -> variant"))]
+    #[strum(props(type = "string * variant -> variant", throws = "Fail"))]
     #[strum(props(constructor_ordinal = "13"))]
     VariantConstruct,
     /// `Variant.INT`: a constructor of the `variant` datatype.
@@ -2446,7 +2446,7 @@ pub enum BuiltInFunction {
     /// `Variant.parse s`: the inverse of `Variant.print`; parses a
     /// construction-expression string into the corresponding variant.
     #[strum(props(p = "Variant", name = "parse"))]
-    #[strum(props(type = "string -> variant"))]
+    #[strum(props(type = "string -> variant", throws = "Fail"))]
     VariantParse,
     /// `Variant.print v`: serialises a variant to the construction
     /// expression that would build it.
